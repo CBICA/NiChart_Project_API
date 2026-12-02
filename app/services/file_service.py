@@ -320,7 +320,9 @@ async def reap_expired_projects(
 
 # ── File listing ──────────────────────────────────────────────────────────────
 
-_HIDDEN = {"_upload", "_working"}
+# The app's own entries, never listed or zipped: upload staging, run working dirs, and
+# the retention marker (retention_service), which a run's sync from S3 brings down.
+_HIDDEN = {"_upload", "_working", ".retention_heartbeat"}
 
 
 def list_project_files(project_path: Path) -> DirectoryTree:

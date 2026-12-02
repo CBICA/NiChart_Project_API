@@ -12,6 +12,10 @@ inputs:
 outputs:
   dkgp_out:
     type: directory
+    # UNDECLARED. A local container run (2026-11-18) exits 0 but predicts nothing:
+    # its models aren't in the image (the cloud Lambda syncs them from the private
+    # cbica-nichart-privatemodels bucket into /mounted-models/dkgp; the local
+    # backends mount nothing there), leaving only data/*_preprocessed.csv files.
 
 mounts:
   dlmuse_vol:

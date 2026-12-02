@@ -8,6 +8,9 @@ inputs:
 outputs:
   recurrence_map_out:
     type: directory
+    # UNDECLARED. A container run on 2 cases (2026-11-18) filled the ~16 GB of free
+    # disk before finishing, so its output naming wasn't observed. Needs a run on a
+    # machine with room (and a single case).
 
 mounts:
   preprocessing_results:

@@ -11,6 +11,7 @@ categories:
   - image-processing
   - abnormality
   - pathology
+  - glioblastoma
 
 requires:
   - needs_T1

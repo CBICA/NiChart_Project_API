@@ -47,10 +47,12 @@ def test_list_files_excludes_hidden(data_client, tmp_path):
     (user_dir / "_working" / "meta.json").write_text("{}")
     (user_dir / "_upload").mkdir()
     (user_dir / "_upload" / "tmp.nii").write_bytes(b"")
+    (user_dir / ".retention_heartbeat").write_text("")
     (user_dir / "visible.txt").write_text("hi")
     resp = data_client.get(f"/projects/{pid}/files")
     paths = [e["path"] for e in resp.json()["entries"]]
     assert "visible.txt" in paths
+    assert ".retention_heartbeat" not in paths
     assert not any("_working" in p for p in paths)
     assert not any("_upload" in p for p in paths)
 

@@ -8,6 +8,8 @@ inputs:
 outputs:
   output_dir:
     type: directory
+    # UNDECLARED: needs real Illumina IDAT pairs to run, and none were available
+    # (2026-11-18) to observe its output.
 
 mounts:
   idat_dir:

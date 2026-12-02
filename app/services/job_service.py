@@ -885,10 +885,12 @@ def _step_coverage(
         outputs=outputs,
         output_rules=tool_spec.output_contents,
         manifests=tool_spec.output_manifests,
+        run_id=run.run_id,
     )
-    if run.scope is None and cov.get("checked"):
+    if run.scope is None and cov.get("expected") is not None:
         # No imaging requirement to take the run's subjects from: the first
-        # step that can tell what it received defines them for the steps after.
+        # step that can tell what it received defines them for the steps after
+        # (whether or not its outputs are declared).
         known = [s for _r, s, _p in inputs.values() if s is not None]
         run.scope = sorted(set.intersection(*known)) if known else None
         cov["scope"] = len(run.scope) if run.scope is not None else None

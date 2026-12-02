@@ -108,15 +108,15 @@ outputs:
 # {pattern: ...}.
 #
 #   outputs:
-#     ravens_out:
-#       manifest: "processing_manifest.csv"
+#     seg_out:
+#       manifest: "qc_report.csv"
 #
 # Only for a format you control or have checked: declare `mrid_column` and the
 # manifest is also read as a CSV, and each dropped subject's row is shown as its
 # reason (`reason_column`, or the whole row when omitted).
 #
 #       manifest:
-#         pattern: "processing_manifest.csv"
+#         pattern: "qc_report.csv"
 #         mrid_column: MRID
 #         reason_column: Status
 #
@@ -146,6 +146,14 @@ outputs:
 # - Every subject dropped: the step fails with failure_kind "all_excluded",
 #   distinct from a job error.
 # - No per-subject output declared: coverage is "not checked" for the step.
+#   Its drops go unnoticed when it runs (and if it is the last step, for
+#   good), but the subjects that never reached it are still recorded, and a
+#   later step that can list its output catches the loss: a subject the
+#   undeclared step received in the same run and whose output lacks it is
+#   "lost" there (no reason known); from another run, whether it was dropped
+#   or never received can't be told. A step reading an undeclared step's
+#   folder of unknown naming marks its own drops as possibly lost upstream.
+#   Declaring `contents` removes all of this guesswork.
 #
 # The check reads directory listings and one CSV column, never image data, and
 # is the same for every execution backend and whether or not the step ran in

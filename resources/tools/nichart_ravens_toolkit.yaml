@@ -25,13 +25,14 @@ outputs:
         per_subject: true
       - pattern: "{MRID}_Warped.nii.gz"
         per_subject: true
-    # The toolkit's wrapper writes a per-subject status table (observed:
-    # MRID, Status, Return_Code, T1_Path, DLMUSE_Path, Timestamp). Shown to the
-    # user with the run; a dropped subject's Status is given as the reason.
-    manifest:
-      pattern: "processing_manifest.csv"
-      mrid_column: MRID
-      reason_column: Status
+    # Derived 2026-11-18 (container run, --reg-mode test, 3 scans). Per scan it also
+    # writes {MRID}_Label_GM_RAVENS_DS.nii.gz and {MRID}_MUSIC_C64.csv; the cohort
+    # table RAVENS_MUSIC_C64.csv (MRID + 128 component columns) is the pipeline's
+    # batch_features. No manifest file: the wrapper reports failed scans only in
+    # its log ("N/M subject(s) failed: [...]").
+      - pattern: "RAVENS_MUSIC_C64.csv"
+        csv_columns: [MRID]
+        rows_per_subject: true
 
 mounts:
   t1_img:

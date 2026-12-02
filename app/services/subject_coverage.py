@@ -322,18 +322,38 @@ class Producer:
         }
 
 
-_ORIGIN_RANK = {"dropped": 0, "not_produced": 1, "not_in_input": 2}
+_ORIGIN_RANK = {"dropped": 0, "lost": 1, "not_produced": 2, "not_in_input": 3}
+
+
+def _received_unchecked(prod: Producer, mrid: str, run_id: str | None) -> bool:
+    """Whether an upstream step whose outputs weren't checked is known to have
+    received *mrid*: it ran in this run, knew what it received and the run's
+    scope, and doesn't list *mrid* as never reaching it."""
+    cov = prod.coverage or {}
+    return (
+        run_id is not None and prod.run_id == run_id
+        and not cov.get("checked")
+        and cov.get("expected") is not None and cov.get("scope") is not None
+        and mrid not in prod.missing()
+    )
 
 
 def origin_of(
     mrid: str,
     lacking: list[tuple[str, Producer | None]],
+    run_id: str | None = None,
 ) -> dict:
     """Why *mrid* is absent from this step's inputs.
 
     *lacking* lists each input (project-relative path) whose subject set is
     known and lacks it, with the step that produced that input, if any. The most
     informative explanation wins: an upstream exclusion over "never had it".
+
+    An upstream step of this run (*run_id*) whose outputs aren't declared can't
+    have recorded a drop; if it received *mrid* and its output lacks it, the
+    subject was lost there ("lost", no reason known). Otherwise "not_produced"
+    says whether that step's outputs were checked (``producer_checked``): if not,
+    whether it dropped the subject or never had it can't be told.
     """
     best: dict | None = None
     for rel, prod in lacking:
@@ -343,11 +363,42 @@ def origin_of(
             cand = {"kind": "dropped", **prod.ref(), "reason": prod.dropped()[mrid] or None, "input": rel}
         elif mrid in prod.missing():
             cand = dict(prod.missing()[mrid])
+        elif _received_unchecked(prod, mrid, run_id):
+            cand = {"kind": "lost", **prod.ref(), "input": rel}
         else:
-            cand = {"kind": "not_produced", **prod.ref(), "input": rel}
+            cand = {
+                "kind": "not_produced", **prod.ref(), "input": rel,
+                "producer_checked": bool((prod.coverage or {}).get("checked")),
+            }
         if best is None or _ORIGIN_RANK.get(cand.get("kind"), 9) < _ORIGIN_RANK.get(best.get("kind"), 9):
             best = cand
     return best or {"kind": "not_in_input", "input": None}
+
+
+def _upstream_of_drop(
+    mrid: str,
+    unlisted: list[tuple[str, Producer]],
+    run_id: str | None,
+) -> tuple[dict | None, dict | None]:
+    """For a subject a step received (as far as its listable inputs tell) but
+    produced nothing for: what the inputs whose subjects can't be listed say.
+
+    *unlisted* are those inputs, each with the step that wrote it. Returns
+    ``(origin, None)`` when one of those steps recorded the subject as dropped or
+    never received (it never reached this step), ``(None, step)`` when one of them
+    can't vouch for having produced it (its outputs weren't checked, or it ran in
+    another run), and ``(None, None)`` when the drop is this step's own.
+    """
+    possible: dict | None = None
+    for rel, prod in unlisted:
+        if mrid in prod.dropped():
+            return {"kind": "dropped", **prod.ref(), "reason": prod.dropped()[mrid] or None, "input": rel}, None
+        if mrid in prod.missing():
+            return dict(prod.missing()[mrid]), None
+        vouched = (prod.coverage or {}).get("checked") and run_id is not None and prod.run_id == run_id
+        if possible is None and not vouched:
+            possible = {**prod.ref(), "input": rel}
+    return None, possible
 
 
 # ── A step's coverage ─────────────────────────────────────────────────────────
@@ -366,12 +417,17 @@ def compute_coverage(
     outputs: dict[str, tuple[Path, str]],
     output_rules: dict[str, list[ContentRule]],
     manifests: dict[str, ManifestSpec],
+    run_id: str | None = None,
 ) -> dict:
     """Coverage of one finished step.
 
     ``inputs``: label → (project-relative path, its subjects or None, producer).
     ``outputs``: label → (where the output is now, project-relative published path).
     ``scope``: the run's subjects; None when not known.
+    ``run_id``: the run the step belongs to (tells this run's upstream steps apart).
+
+    The subjects that never reached the step are recorded from its inputs alone,
+    so also for a step whose outputs aren't declared (``checked`` False).
     """
     known_inputs = [s for _rel, s, _p in inputs.values() if s is not None]
     expected = set.intersection(*known_inputs) if known_inputs else None
@@ -409,48 +465,68 @@ def compute_coverage(
         for mrid, why in (read_manifest_reasons(hit, spec) or {}).items():
             reasons.setdefault(mrid, why)
 
+    def never_reached(mrid: str) -> None:
+        lacking = [
+            (rel, prod) for rel, subs, prod in inputs.values()
+            if subs is not None and mrid not in subs
+        ]
+        result["missing_inputs"].append({"mrid": mrid, "origin": origin_of(mrid, lacking, run_id)})
+
+    if expected is None:
+        result["note"] = NOTE_NO_OUTPUT_DECL if produced is None else NOTE_NO_INPUT_SET
+        return result
+    if scope is not None:
+        for mrid in sorted(scope - expected - (produced or set())):
+            never_reached(mrid)
     if produced is None:
         result["note"] = NOTE_NO_OUTPUT_DECL
         return result
-    if expected is None:
-        result["note"] = NOTE_NO_INPUT_SET
-        return result
     result["checked"] = True
 
-    dropped = sorted(expected - produced)
-    for mrid in dropped:
+    # A subject missing from the output may already have been missing from an
+    # input whose subjects can't be listed (a folder of unknown naming): if the
+    # step that wrote it recorded the subject as dropped, it never reached this
+    # step; if that step can't vouch for it, the drop is only possibly this one's.
+    unlisted = [(rel, prod) for rel, subs, prod in inputs.values() if subs is None and prod is not None]
+    received = set(expected)
+    for mrid in sorted(expected - produced):
+        upstream, possible = _upstream_of_drop(mrid, unlisted, run_id) if unlisted else (None, None)
+        if upstream is not None:
+            received.discard(mrid)
+            result["missing_inputs"].append({"mrid": mrid, "origin": upstream})
+            continue
         if mrid in reasons:
-            result["dropped"].append({
+            entry = {
                 "mrid": mrid, "source": "manifest",
                 "reason": reasons[mrid] or "Listed in the tool's manifest",
-            })
+            }
         else:
             missing = [n.describe(mrid) for n in known_needs if mrid not in n.subjects]  # type: ignore[operator]
-            result["dropped"].append({
+            entry = {
                 "mrid": mrid, "source": "no_output",
                 "reason": "No output: missing " + ", ".join(missing),
-            })
+            }
+        if possible is not None:
+            entry["possibly_lost_at"] = possible
+        result["dropped"].append(entry)
+    result["missing_inputs"].sort(key=lambda m: m["mrid"])
+    result["expected"] = len(received)
     result["unexpected"] = len(produced - expected)
 
-    if scope is not None:
-        for mrid in sorted(scope - expected - produced):
-            lacking = [
-                (rel, prod) for rel, subs, prod in inputs.values()
-                if subs is not None and mrid not in subs
-            ]
-            result["missing_inputs"].append({"mrid": mrid, "origin": origin_of(mrid, lacking)})
-
-    result["all_excluded"] = not (produced & expected) and (
-        len(expected) > 0 or bool(scope)
+    result["all_excluded"] = not (produced & received) and (
+        len(received) > 0 or bool(scope)
     )
     return result
 
 
 def incomplete_subjects(coverages: list[dict | None], scope: set[str] | None) -> set[str]:
-    """Subjects some step dropped or never received: those without a full result."""
+    """Subjects some step dropped or never received: those without a full result.
+
+    A step whose outputs weren't checked has no drops, but still records the
+    subjects that never reached it."""
     out: set[str] = set()
     for cov in coverages:
-        if not cov or not cov.get("checked"):
+        if not cov:
             continue
         out.update(d["mrid"] for d in cov.get("dropped") or [])
         out.update(m["mrid"] for m in cov.get("missing_inputs") or [])

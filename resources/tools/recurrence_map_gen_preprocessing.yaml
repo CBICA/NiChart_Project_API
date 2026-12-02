@@ -16,6 +16,14 @@ inputs:
 outputs:
   preprocessing_results:
     type: directory
+    # Derived 2026-11-18 (container run on 2 cases with all five modalities): one
+    # folder per scan, {MRID}/results/ holding {T1,T1CE,T2,FL,ADC}_to_SRI_brain.nii.gz
+    # and brainTumorMask_SRI.nii.gz, plus {MRID}/pre_process/ and {MRID}/ADC_pp/
+    # working files. Only the tumour mask is declared: with --allow-partial the
+    # per-modality files depend on which modalities a scan has.
+    contents:
+      - pattern: "{MRID}/results/brainTumorMask_SRI.nii.gz"
+        per_subject: true
 
 mounts:
   t1_img:

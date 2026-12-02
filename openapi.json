@@ -5839,11 +5839,12 @@
             "type": "string",
             "enum": [
               "dropped",
+              "lost",
               "not_produced",
               "not_in_input"
             ],
             "title": "Kind",
-            "description": "'dropped' \u2014 an upstream step received it and produced no output for it (see reason). 'not_produced' \u2014 the upstream step that wrote the input never had it (for example, it ran before the scan was added). 'not_in_input' \u2014 a project input lacks it: no image, or no participants.csv row."
+            "description": "'dropped' \u2014 an upstream step received it and produced no output for it (see reason). 'lost' \u2014 an upstream step of the same run received it and its output lacks it, but that step's outputs aren't declared, so it recorded no drop and no reason is known. 'not_produced' \u2014 the input written by the upstream step lacks it: that step never had it (for example, it ran before the scan was added) or, when ``producer_checked`` is false, may also have dropped it unnoticed. 'not_in_input' \u2014 a project input lacks it: no image, or no participants.csv row."
           },
           "step_id": {
             "anyOf": [
@@ -5855,7 +5856,7 @@
               }
             ],
             "title": "Step Id",
-            "description": "Upstream step, for 'dropped' / 'not_produced'."
+            "description": "Upstream step, for 'dropped' / 'lost' / 'not_produced'."
           },
           "run_id": {
             "anyOf": [
@@ -5916,6 +5917,18 @@
             ],
             "title": "Input",
             "description": "Project-relative input of this step that lacks the subject."
+          },
+          "producer_checked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Producer Checked",
+            "description": "For 'not_produced': whether the upstream step's outputs were checked. False means it can't be told whether that step dropped the subject or never had it."
           }
         },
         "type": "object",
@@ -6360,6 +6373,17 @@
           "reason": {
             "type": "string",
             "title": "Reason"
+          },
+          "possibly_lost_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpstreamStep"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the step reads an input whose subjects can't be listed (a folder of unknown naming) from a step that can't vouch for having produced this subject (its outputs aren't declared, or it ran in another run): the subject may have been missing from that input already."
           }
         },
         "type": "object",
@@ -10388,7 +10412,7 @@
               }
             ],
             "title": "Expected",
-            "description": "Subjects in the step's inputs."
+            "description": "Subjects in the step's inputs (less any an upstream step recorded as dropped)."
           },
           "produced": {
             "anyOf": [
@@ -10422,7 +10446,7 @@
             },
             "type": "array",
             "title": "Missing Inputs",
-            "description": "Subjects of the run that never reached this step, with where each was lost."
+            "description": "Subjects of the run that never reached this step, with where each was lost. Recorded from the step's inputs, so also when ``checked`` is false."
           },
           "manifests": {
             "items": {
@@ -11197,6 +11221,65 @@
         ],
         "title": "UploadLimits",
         "description": "Upload size limits in force on this deployment.\n\nClients should check a file's size against these before transferring it: the\nserver can only answer with 413 once the whole request body has arrived, so a\nclient-side check is what saves the user a long upload that cannot succeed."
+      },
+      "UpstreamStep": {
+        "properties": {
+          "step_id": {
+            "type": "string",
+            "title": "Step Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "pipeline_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pipeline Id"
+          },
+          "tool_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Id"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input",
+            "description": "Project-relative input it wrote."
+          }
+        },
+        "type": "object",
+        "required": [
+          "step_id"
+        ],
+        "title": "UpstreamStep",
+        "description": "An upstream step that wrote one of a step's inputs."
       },
       "UserInfo": {
         "properties": {

@@ -10,6 +10,12 @@ inputs:
 outputs:
   spare_all_cvm_csv:
     type: file
+    # Derived 2026-11-18 by running cbica/nichart_spare_score_runall:0.0.5 (--harmonize)
+    # on 5 subjects: MRID + SPARE_CVM_* columns, one row per subject.
+    # Same container and output shape as spare_all_cvm_harmonized (this unharmonized
+    # variant's pipeline is disabled: no models).
+    csv_columns: [MRID]
+    rows_per_subject: true
 
 mounts:
   demog_csv:

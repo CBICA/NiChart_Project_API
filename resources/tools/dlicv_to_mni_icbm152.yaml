@@ -10,6 +10,10 @@ inputs:
 outputs:
   mni_dir:
     type: directory
+    # Derived 2026-11-18 by running the container on 3 scans + DLMUSE masks.
+    contents:
+      - pattern: "{MRID}_DLICV_aligned.nii.gz"
+        per_subject: true
 
 mounts:
   img_dir:

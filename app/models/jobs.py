@@ -58,15 +58,21 @@ class ChunkStatus(BaseModel):
 class CoverageOrigin(BaseModel):
     """Where a subject missing from a step's inputs was lost."""
 
-    kind: Literal["dropped", "not_produced", "not_in_input"] = Field(
+    kind: Literal["dropped", "lost", "not_produced", "not_in_input"] = Field(
         description=(
             "'dropped' — an upstream step received it and produced no output for it "
-            "(see reason). 'not_produced' — the upstream step that wrote the input never "
-            "had it (for example, it ran before the scan was added). 'not_in_input' — a "
-            "project input lacks it: no image, or no participants.csv row."
+            "(see reason). 'lost' — an upstream step of the same run received it and its "
+            "output lacks it, but that step's outputs aren't declared, so it recorded no "
+            "drop and no reason is known. 'not_produced' — the input written by the "
+            "upstream step lacks it: that step never had it (for example, it ran before "
+            "the scan was added) or, when ``producer_checked`` is false, may also have "
+            "dropped it unnoticed. 'not_in_input' — a project input lacks it: no image, "
+            "or no participants.csv row."
         )
     )
-    step_id: str | None = Field(default=None, description="Upstream step, for 'dropped' / 'not_produced'.")
+    step_id: str | None = Field(
+        default=None, description="Upstream step, for 'dropped' / 'lost' / 'not_produced'."
+    )
     run_id: str | None = Field(default=None, description="Run of that upstream step.")
     pipeline_id: str | None = Field(default=None, description="Pipeline of that upstream step.")
     tool_id: str | None = Field(default=None, description="Tool of that upstream step.")
@@ -74,6 +80,23 @@ class CoverageOrigin(BaseModel):
     input: str | None = Field(
         default=None, description="Project-relative input of this step that lacks the subject."
     )
+    producer_checked: bool | None = Field(
+        default=None,
+        description=(
+            "For 'not_produced': whether the upstream step's outputs were checked. False "
+            "means it can't be told whether that step dropped the subject or never had it."
+        ),
+    )
+
+
+class UpstreamStep(BaseModel):
+    """An upstream step that wrote one of a step's inputs."""
+
+    step_id: str
+    run_id: str | None = None
+    pipeline_id: str | None = None
+    tool_id: str | None = None
+    input: str | None = Field(default=None, description="Project-relative input it wrote.")
 
 
 class DroppedSubject(BaseModel):
@@ -88,6 +111,15 @@ class DroppedSubject(BaseModel):
         )
     )
     reason: str
+    possibly_lost_at: UpstreamStep | None = Field(
+        default=None,
+        description=(
+            "Set when the step reads an input whose subjects can't be listed (a folder "
+            "of unknown naming) from a step that can't vouch for having produced this "
+            "subject (its outputs aren't declared, or it ran in another run): the "
+            "subject may have been missing from that input already."
+        ),
+    )
 
 
 class MissingInputSubject(BaseModel):
@@ -126,7 +158,10 @@ class StepCoverage(BaseModel):
     )
     note: str | None = Field(default=None, description="Why coverage wasn't checked.")
     scope: int | None = Field(default=None, description="Subjects the run is for.")
-    expected: int | None = Field(default=None, description="Subjects in the step's inputs.")
+    expected: int | None = Field(
+        default=None,
+        description="Subjects in the step's inputs (less any an upstream step recorded as dropped).",
+    )
     produced: int | None = Field(default=None, description="Subjects with every declared per-subject output.")
     unexpected: int = Field(
         default=0, description="Subjects with output that weren't in the step's inputs."
@@ -136,7 +171,10 @@ class StepCoverage(BaseModel):
     )
     missing_inputs: list[MissingInputSubject] = Field(
         default_factory=list,
-        description="Subjects of the run that never reached this step, with where each was lost.",
+        description=(
+            "Subjects of the run that never reached this step, with where each was lost. "
+            "Recorded from the step's inputs, so also when ``checked`` is false."
+        ),
     )
     manifests: list[ToolManifest] = Field(
         default_factory=list, description="Manifests the tool wrote (outputs.<slot>.manifest)."

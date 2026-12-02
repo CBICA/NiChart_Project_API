@@ -87,6 +87,45 @@ resources: {vcpus: 1, memory: 100, gpus: 0}
 container: {image: test/blind:1, command: run}
 """
 
+LOOSE_TOOL = """
+name: Loose tool
+description: writes per-scan files and a CSV but declares neither
+inputs:
+  t1: {type: directory}
+outputs:
+  out: {type: directory}
+mounts:
+  t1: {path_in_container: /in, mode: ro}
+  out: {path_in_container: /out, mode: rw}
+parameters: {}
+resources: {vcpus: 1, memory: 100, gpus: 0}
+container: {image: test/loose:1, command: run}
+"""
+
+PICK_TOOL = """
+name: Pick tool
+description: reads a folder of unknown naming, declares its own outputs
+inputs:
+  src: {type: directory}
+  covariates: {type: file, csv_columns: [MRID]}
+outputs:
+  out:
+    type: directory
+    contents:
+      - pattern: "{MRID}_x.nii.gz"
+        per_subject: true
+mounts:
+  src: {path_in_container: /in, mode: ro}
+  covariates: {path_in_container: /cov.csv, mode: ro}
+  out: {path_in_container: /out, mode: rw}
+parameters: {}
+resources: {vcpus: 1, memory: 100, gpus: 0}
+container: {image: test/pick:1, command: run}
+"""
+
+LOOSE_STEP = PipelineStep(id="loose", tool="loose_tool",
+                          inputs={"t1": "${STUDY}/t1"}, outputs={"out": "${STUDY}/loose"})
+
 STEPS = [
     PipelineStep(id="seg", tool="seg_tool",
                  inputs={"t1": "${STUDY}/t1"},
@@ -172,6 +211,19 @@ class _ScriptedBackend(JobBackend):
             (out.parent / "log.txt").write_text("harmonized\nall good\n")
         elif tool == "blind_tool":
             Path(mount_paths["out"], "whatever.txt").write_text("x")
+        elif tool == "loose_tool":
+            keep = [m for m in _stems(Path(mount_paths["t1"])) if m not in drop]
+            out = Path(mount_paths["out"])
+            for m in keep:
+                (out / f"{m}.dat").write_text("x")
+            _write_csv(out / "Vol.csv", ["MRID", "V"], [[m, "1"] for m in keep])
+        elif tool == "pick_tool":
+            with open(mount_paths["covariates"], newline="") as f:
+                have = {r["MRID"] for r in csv.DictReader(f)}
+            out = Path(mount_paths["out"])
+            for p in Path(mount_paths["src"]).glob("*.dat"):
+                if p.stem in have and p.stem not in drop:
+                    (out / f"{p.stem}_x.nii.gz").write_bytes(b"x")
         return _Handle()
 
 
@@ -182,6 +234,8 @@ def env(tmp_path):
     (tools / "seg_tool.yaml").write_text(SEG_TOOL.replace("PARALLEL", "false"))
     (tools / "harm_tool.yaml").write_text(HARM_TOOL)
     (tools / "blind_tool.yaml").write_text(BLIND_TOOL)
+    (tools / "loose_tool.yaml").write_text(LOOSE_TOOL)
+    (tools / "pick_tool.yaml").write_text(PICK_TOOL)
     data = tmp_path / "data"
     study = data / "LOCAL_USER" / "proj"
     (study / "t1").mkdir(parents=True)
@@ -326,6 +380,68 @@ def test_undeclared_outputs_are_reported_unchecked(env):
     assert cov.checked is False and "contents" in cov.note
     assert detail.partial_success is False
     assert (env["study"] / "blind" / "whatever.txt").exists()
+
+
+def test_unchecked_step_still_records_scans_that_never_reached_it(env):
+    steps = [PipelineStep(id="blind", tool="blind_tool",
+                          inputs={"t1": "${STUDY}/t1"}, outputs={"out": "${STUDY}/blind"})]
+    detail = _run(env, _ScriptedBackend(), steps=steps, scope=("S1", "S2", "S3", "S4", "S5"))
+    cov = detail.steps[0].coverage
+    assert cov.checked is False and cov.expected == 4
+    assert [(m.mrid, m.origin.kind, m.origin.input) for m in cov.missing_inputs] == [
+        ("S5", "not_in_input", "t1")
+    ]
+    assert detail.partial_success is True and detail.scans_incomplete == 1
+
+
+def test_scan_missing_after_an_undeclared_step_of_the_run_is_lost_there(env):
+    harm = PipelineStep(id="harm", tool="harm_tool",
+                        inputs={"vol_csv": "${STUDY}/loose/Vol.csv",
+                                "covariates": "${STUDY}/participants/participants.csv"},
+                        outputs={"out_csv": "${STUDY}/harm/out.csv"})
+    detail = _run(env, _ScriptedBackend(drop={"loose_tool": {"S3": None}}),
+                  steps=[LOOSE_STEP, harm], scope=("S1", "S2", "S3", "S4", "S5"))
+    assert detail.steps[0].coverage.checked is False
+    origins = {m.mrid: m.origin for m in detail.steps[1].coverage.missing_inputs}
+    assert origins["S3"].kind == "lost" and origins["S3"].step_id == "loose"
+    assert origins["S3"].input == "loose/Vol.csv"
+    # One the undeclared step never received is traced through it to the project input.
+    assert origins["S5"].kind == "not_in_input"
+    assert detail.partial_success is True and detail.scans_incomplete == 2
+
+
+def test_scan_missing_after_an_undeclared_step_of_another_run_is_ambiguous(env):
+    _run(env, _ScriptedBackend(drop={"loose_tool": {"S3": None}}), steps=[LOOSE_STEP])
+    harm = PipelineStep(id="harm", tool="harm_tool",
+                        inputs={"vol_csv": "${STUDY}/loose/Vol.csv",
+                                "covariates": "${STUDY}/participants/participants.csv"},
+                        outputs={"out_csv": "${STUDY}/harm/out.csv"})
+    detail = _run(env, _ScriptedBackend(), steps=[harm])
+    (m,) = detail.steps[0].coverage.missing_inputs
+    assert m.mrid == "S3" and m.origin.kind == "not_produced"
+    assert m.origin.producer_checked is False
+
+
+def test_drop_after_an_unlisted_input_is_only_possibly_the_steps_own(env):
+    study = env["study"]
+    _write_csv(study / "participants" / "participants.csv", ["MRID", "Age"],
+               [[m, "70"] for m in ("S1", "S2", "S3", "S4", "S5")])
+    pick = PipelineStep(id="pick", tool="pick_tool",
+                        inputs={"src": "${STUDY}/loose",
+                                "covariates": "${STUDY}/participants/participants.csv"},
+                        outputs={"out": "${STUDY}/pick"})
+    detail = _run(env, _ScriptedBackend(drop={"loose_tool": {"S3": None}}),
+                  steps=[LOOSE_STEP, pick], scope=("S1", "S2", "S3", "S4", "S5"))
+    cov = detail.steps[1].coverage
+    assert cov.checked and cov.produced == 3
+    # S5 has no image: the undeclared step recorded it as never reaching it, so it never
+    # reached this step either, whatever participants.csv says.
+    assert [(m.mrid, m.origin.kind) for m in cov.missing_inputs] == [("S5", "not_in_input")]
+    assert cov.expected == 4
+    # S3: the folder it reads can't be listed and its writer can't vouch for it.
+    (d,) = cov.dropped
+    assert d.mrid == "S3" and d.possibly_lost_at is not None
+    assert d.possibly_lost_at.step_id == "loose" and d.possibly_lost_at.input == "loose"
 
 
 def test_missing_participants_row_is_traced_to_the_input(env):

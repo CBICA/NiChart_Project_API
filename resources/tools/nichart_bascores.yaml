@@ -10,12 +10,19 @@ inputs:
 outputs:
   out_csv:
     type: file
-    # Observed: one row per subject (SPARE_BA_Image.csv, MRID + Prediction, 8 rows at N=8). Checked after each run (subject
-    # coverage): a subject without a row counts as dropped by this step.
+    # Observed: one row per subject (SPARE_BA_Image.csv, MRID + Prediction, 8 rows at N=8).
+    # Checked after each run (subject coverage): a subject without a row counts as
+    # dropped by this step.
     csv_columns: [MRID]
     rows_per_subject: true
   out_attention:
     type: directory
+    # Derived 2026-11-18 (container run on 3 scans): one attention map per scan,
+    # named after its INPUT file, so {MRID}_DLICV_aligned.nii.gz for the
+    # MNI-aligned scans run_bascores feeds it. Matches its results.per_subject.
+    contents:
+      - pattern: "{MRID}_DLICV_aligned.nii.gz"
+        per_subject: true
 
 mounts:
   t1_img:

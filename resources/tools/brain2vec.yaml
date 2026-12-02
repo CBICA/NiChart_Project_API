@@ -18,6 +18,10 @@ outputs:
     description: CSV of Brain2Vec embeddings; columns are MRID, feature_0000 … feature_0767.
     merge: csv_concat
     csv_columns: [MRID]
+    # Derived 2026-11-18 by running the container on 3 MNI-aligned scans named
+    # {MRID}_DLICV_aligned.nii.gz (as run_brain2vec feeds it): one row per scan,
+    # MRID with the suffix stripped. Also writes Brain2Vec_Embeddings.json beside it.
+    rows_per_subject: true
 
 mounts:
   t1_img:

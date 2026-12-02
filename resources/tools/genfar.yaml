@@ -8,6 +8,12 @@ inputs:
 outputs:
   output_dir:
     type: directory
+    # DELIBERATELY UNDECLARED. Derived 2026-11-18 (container run on 3 scans from
+    # dlicv_to_mni_icbm152): it writes features_combined.csv, one row per scan, but
+    # keyed by `scan_id` = the input file's stem ("Subj1_DLICV_aligned"), with no
+    # MRID column. Declaring rows_per_subject would count every scan as dropped.
+    # (It also means run_genfar's results.batch_features mrid_column "MRID" finds
+    # nothing — the wrapper should write MRID.)
 
 mounts:
   t1_dir:
