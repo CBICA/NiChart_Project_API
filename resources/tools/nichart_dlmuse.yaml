@@ -16,6 +16,18 @@ outputs:
       - pattern: "DLMUSE_Volumes.csv"
         csv_columns: [MRID, DL_MUSE_Volume_702]
         rows_per_subject: true
+    # QC is on by default from NiChart_DLMUSE 1.1.0, which writes one combined
+    # row per input scan; the wrapper routes the file here rather than to
+    # dlmuse_seg (see scripts/wrapper.py). Declared as a manifest, not in
+    # `contents`: it explains drops instead of being a result, and a contents
+    # rule would make every subject look dropped if QC were ever turned off.
+    # `reason_column` is deliberately omitted so a dropped subject's whole row
+    # is shown — DLICV_QC_flag/_log, DLMUSE_QC_status/_issues and
+    # Dropped_at_stage say *why* the outputs are missing, which the bare
+    # Drop_reason ("QC failed", "missing output") does not.
+    manifest:
+      pattern: "DLMUSE_QC.csv"
+      mrid_column: MRID
   dlmuse_seg:
     type: directory
     # Observed: one segmentation per subject, named after the input T1 stem.
@@ -56,6 +68,12 @@ fixed_seconds: 70
 time_per_subject_seconds: 70
 
 container:
-  image: cbica/nichart_dlmuse:1.0.10-wrapped
+  image: cbica/nichart_dlmuse:1.1.0-wrapped
+  # QC needs no flag: NiChart_DLMUSE 1.1.0 runs it unless --disable_qc is given,
+  # and writes the combined report to its output dir, which the wrapper splits
+  # into the two mounts below. --qc_csv is therefore not passed; overriding the
+  # path would only move the file somewhere the wrapper does not route.
+  # --drop_qc_failed is available upstream and deliberately not set: QC-failed
+  # scans stay in the batch and are reported in DLMUSE_QC.csv instead.
   command: -d cuda --in_dir {t1_img} --out_csvs {dlmuse_vol} --out_segs {dlmuse_seg} --cores 1 --refaced-data --dlmuse_args=-nps=1
 
