@@ -3,8 +3,9 @@
 ## Purpose
 
 This repository contains a **Python FastAPI server** that replaces the backend of the
-NiChart Streamlit application (`../NiChart_Project`, read-only reference). It exposes a
-well-documented REST API consumed by a React UI (`../NiChart_UI`, read-only reference).
+NiChart Streamlit application ([CBICA/NiChart_Project](https://github.com/CBICA/NiChart_Project)
+on GitHub, read-only reference). It exposes a well-documented REST API consumed by a React
+UI (`../NiChart_Project_FrontEnd`, read-only reference).
 
 The application lets users run containerized medical-imaging processing pipelines, upload
 imaging data, inspect results, and explore results interactively (centile plots, masked
@@ -541,4 +542,4 @@ DELETE /jobs/pipelines/{run_id}
 - **Isolated dev environment.** All development in Docker; no host-native installs.
 - **No half-finished implementations.** Stubs are fine (raise `NotImplementedError`),
   but partial implementations that silently misbehave are not.
-- **Read-only references**: `../NiChart_Project` and `../NiChart_UI` — never modify.
+- **Read-only references**: the reference app (`CBICA/NiChart_Project` on GitHub) and `../NiChart_Project_FrontEnd` — never modify.
