@@ -4578,6 +4578,333 @@
         }
       }
     },
+    "/projects/{project_id}/viewer/dataset": {
+      "get": {
+        "tags": [
+          "Viewer"
+        ],
+        "summary": "Get the viewer dataset's status",
+        "description": "Says whether the project's viewer dataset exists and still matches its inputs, and summarizes it: subjects, demographics, the result CSVs combined, variable groups, normalization coverage, and warnings.\n\n``state`` is ``missing`` (never prepared), ``stale`` (an input changed since: the participants file, a result CSV added, changed or removed, or the reference centiles; ``stale_reasons`` says which) or ``ready``. A stale dataset is still served; prepare it again to bring it up to date.\n\nCheap: compares file sizes and modification times only.",
+        "operationId": "get_dataset_status_projects__project_id__viewer_dataset_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Viewer"
+        ],
+        "summary": "Prepare or update the viewer dataset",
+        "description": "Builds the project's viewer dataset from its current inputs, replacing any earlier one, and returns its status (``ready``) and summary.\n\n**Combine**: every pipeline result CSV in the project is joined by MRID with the participants file. Each numeric column becomes a variable; index and non-numeric columns are left out. A harmonized value whose name doesn't say so gets ``_Harmonized`` appended. A column present in two CSVs with the same values is one variable; with different values the later one is stored as ``{column}__{pipeline_id}``. Renames are listed in ``summary.renamed_columns``.\n\n**Normalize**: each subject's values are placed on the CN reference centiles for their Sex (CN-All when Sex is unknown) at their Age, giving a z-score. Subjects without Age or outside the reference age range get none. Values beyond the 1st or 99th centile are extrapolated and capped at |z| = 4.\n\nRuns synchronously; a few seconds for thousands of subjects.",
+        "operationId": "prepare_dataset_projects__project_id__viewer_dataset_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/viewer/dataset/variables": {
+      "get": {
+        "tags": [
+          "Viewer"
+        ],
+        "summary": "List the viewer dataset's variables",
+        "description": "Every result variable of the prepared dataset, in column order: key (the column name in the dataset CSVs), display label, group, source pipelines, harmonized flag, unit, summary statistics, segmentation labels for ROI variables, the authored feature definition, and ``ref_var``: the variable's name in the reference centile CSVs (``/catalog/resources/reference_data/centiles/nichart_centiles_{group}.csv``), null when it has no reference. Demographic columns are not listed here; they are the participant columns of the data CSV.",
+        "operationId": "list_dataset_variables_projects__project_id__viewer_dataset_variables_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ViewerVariable"
+                  },
+                  "title": "Response List Dataset Variables Projects  Project Id  Viewer Dataset Variables Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The dataset has not been prepared yet: call POST /projects/{project_id}/viewer/dataset.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/viewer/dataset/data": {
+      "get": {
+        "tags": [
+          "Viewer"
+        ],
+        "summary": "Download the viewer dataset",
+        "description": "The prepared dataset as CSV, one row per subject (MRID), the participant columns, then the variables.\n\n- ``values=raw``: every variable, as written in its result CSV.\n- ``values=z``: z-scores against the reference, for variables that have one (``ref_var`` set). Two extra columns precede them: ``NiChart_Ref_Group`` (CN-All, CN-Males or CN-Females) and ``NiChart_Ref_Status`` (``ok``, ``missing_age``, ``outside_age_range`` or ``no_reference``). Empty cells: no value to normalize, or no normalized value.\n- ``values=centile``: as ``z``, with each z-score given as its centile (0\u2013100).",
+        "operationId": "download_dataset_projects__project_id__viewer_dataset_data_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "values",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "raw",
+                "z",
+                "centile"
+              ],
+              "type": "string",
+              "description": "Which values: ``raw``, ``z`` (z-scores) or ``centile``.",
+              "default": "raw",
+              "title": "Values"
+            },
+            "description": "Which values: ``raw``, ``z`` (z-scores) or ``centile``."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The dataset as CSV.",
+            "content": {
+              "text/csv": {}
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The dataset has not been prepared yet: call POST /projects/{project_id}/viewer/dataset.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects/{project_id}/files/intermediate-inputs/{pipeline_id}": {
       "get": {
         "tags": [
@@ -5988,6 +6315,93 @@
         "title": "CsvRequirement",
         "description": "Aggregate readiness check for all required participants.csv columns.\n\nJudged against the subjects the pipeline would process \u2014 the complete sets\nwhen it needs more than one modality, otherwise the MRIDs in its single\nrequired modality directory. Rows for subjects with no images are reported\nbut never held against the pipeline. A pipeline with no imaging requirement\nis judged on the CSV's own rows instead."
       },
+      "DatasetDemographics": {
+        "properties": {
+          "has_participants_file": {
+            "type": "boolean",
+            "title": "Has Participants File",
+            "description": "True when participants/participants.csv exists."
+          },
+          "n_participants": {
+            "type": "integer",
+            "title": "N Participants",
+            "description": "Rows (MRIDs) in the participants file."
+          },
+          "n_with_age": {
+            "type": "integer",
+            "title": "N With Age",
+            "description": "Subjects with a numeric Age."
+          },
+          "age_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Min",
+            "description": "Youngest Age, or null when none."
+          },
+          "age_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Max",
+            "description": "Oldest Age, or null when none."
+          },
+          "age_mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Mean",
+            "description": "Mean Age, or null when none."
+          },
+          "sex_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Sex Counts",
+            "description": "Subjects by Sex: keys ``M``, ``F`` and ``unknown`` (missing or unrecognised)."
+          },
+          "dx_counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dx Counts",
+            "description": "Subjects by DX value (empty values under ``unknown``); null when there is no DX column."
+          }
+        },
+        "type": "object",
+        "required": [
+          "has_participants_file",
+          "n_participants",
+          "n_with_age",
+          "sex_counts"
+        ],
+        "title": "DatasetDemographics",
+        "description": "Demographics of the dataset's subjects, from the participants file."
+      },
       "DatasetDigest": {
         "properties": {
           "path": {
@@ -6020,6 +6434,279 @@
         ],
         "title": "DatasetDigest",
         "description": "A file or directory's content, summarised."
+      },
+      "DatasetGroup": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "Group key: a key of ``dict_var_groups.yaml`` (e.g. ``group_dlmuse-vol``), with ``-harmonized`` appended for harmonized variables, or ``pipeline:{pipeline_id}`` for variables that match no catalog group."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "Human-readable group name."
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category",
+            "description": "Catalog category (``roi``, ``biomarker``, \u2026), when the group has one."
+          },
+          "n_variables": {
+            "type": "integer",
+            "title": "N Variables",
+            "description": "Variables in the group."
+          },
+          "n_with_reference": {
+            "type": "integer",
+            "title": "N With Reference",
+            "description": "Variables in the group that have reference centiles."
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "n_variables",
+          "n_with_reference"
+        ],
+        "title": "DatasetGroup",
+        "description": "A group of variables, as shown in the viewer's variable picker."
+      },
+      "DatasetSource": {
+        "properties": {
+          "pipeline_id": {
+            "type": "string",
+            "title": "Pipeline Id",
+            "description": "Pipeline identifier."
+          },
+          "pipeline_name": {
+            "type": "string",
+            "title": "Pipeline Name",
+            "description": "Human-readable pipeline name."
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name",
+            "description": "Heading of the result table, when the pipeline declares one."
+          },
+          "file": {
+            "type": "string",
+            "title": "File",
+            "description": "Project-relative path of the result CSV."
+          },
+          "harmonized": {
+            "type": "boolean",
+            "title": "Harmonized",
+            "description": "True when the pipeline harmonizes its outputs."
+          },
+          "n_subjects": {
+            "type": "integer",
+            "title": "N Subjects",
+            "description": "Subjects (distinct MRIDs) in the CSV."
+          },
+          "n_variables": {
+            "type": "integer",
+            "title": "N Variables",
+            "description": "Variables this CSV contributes. A column whose values match a variable of an earlier source is merged into that variable and isn't counted here."
+          },
+          "n_duplicate_mrids": {
+            "type": "integer",
+            "title": "N Duplicate Mrids",
+            "description": "Rows repeating an MRID seen earlier in the CSV; the first row is used.",
+            "default": 0
+          },
+          "dropped_columns": {
+            "items": {
+              "$ref": "#/components/schemas/DroppedColumn"
+            },
+            "type": "array",
+            "title": "Dropped Columns",
+            "description": "Columns of the CSV left out of the dataset."
+          }
+        },
+        "type": "object",
+        "required": [
+          "pipeline_id",
+          "pipeline_name",
+          "file",
+          "harmonized",
+          "n_subjects",
+          "n_variables"
+        ],
+        "title": "DatasetSource",
+        "description": "One pipeline result CSV that went into the dataset."
+      },
+      "DatasetStatus": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "stale",
+              "ready"
+            ],
+            "title": "State",
+            "description": "``missing``: never prepared. ``stale``: prepared, but an input has changed since (see ``stale_reasons``) \u2014 the previous dataset is still served until it is prepared again. ``ready``: prepared and current."
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At",
+            "description": "When the dataset was last prepared (ISO 8601, UTC); null when missing."
+          },
+          "stale_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Stale Reasons",
+            "description": "What changed since the dataset was prepared, e.g. 'participants.csv changed'."
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Summary of the last prepared dataset; null when missing."
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "DatasetStatus",
+        "description": "Whether the project's viewer dataset exists and is current."
+      },
+      "DatasetSummary": {
+        "properties": {
+          "n_subjects": {
+            "type": "integer",
+            "title": "N Subjects",
+            "description": "Rows of the dataset: the union of participant and result MRIDs."
+          },
+          "n_variables": {
+            "type": "integer",
+            "title": "N Variables",
+            "description": "Result variables in the dataset (demographics not counted)."
+          },
+          "demographics": {
+            "$ref": "#/components/schemas/DatasetDemographics",
+            "description": "Demographics from the participants file."
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetSource"
+            },
+            "type": "array",
+            "title": "Sources",
+            "description": "Result CSVs combined, in the order they were read."
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetGroup"
+            },
+            "type": "array",
+            "title": "Groups",
+            "description": "Variable groups, in picker order."
+          },
+          "normalization": {
+            "$ref": "#/components/schemas/NormalizationSummary",
+            "description": "Normalization against the reference centiles."
+          },
+          "renamed_columns": {
+            "items": {
+              "$ref": "#/components/schemas/RenamedColumn"
+            },
+            "type": "array",
+            "title": "Renamed Columns",
+            "description": "Result columns stored under a key other than their own name."
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetWarning"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Issues worth showing the user."
+          }
+        },
+        "type": "object",
+        "required": [
+          "n_subjects",
+          "n_variables",
+          "demographics",
+          "sources",
+          "groups",
+          "normalization"
+        ],
+        "title": "DatasetSummary",
+        "description": "What the prepared dataset contains, for the viewer's Data tab."
+      },
+      "DatasetWarning": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "Stable identifier: ``no_participants``, ``no_age_column``, ``mrids_without_participants``, ``participants_without_results``, ``no_reference_data``, ``missing_age``, ``outside_reference_age`` or ``extrapolated_values``."
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Plain-language explanation for display."
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count",
+            "description": "How many subjects or values it concerns, when countable."
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Examples",
+            "description": "Up to 5 example MRIDs or columns."
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "DatasetWarning",
+        "description": "Something about the data the user may want to fix or know."
       },
       "DeleteSubjectsRequest": {
         "properties": {
@@ -6354,6 +7041,27 @@
         ],
         "title": "DownloadZipRequest",
         "description": "Request body for bundling multiple files/directories into a single zip."
+      },
+      "DroppedColumn": {
+        "properties": {
+          "column": {
+            "type": "string",
+            "title": "Column",
+            "description": "Column name as it appears in the result CSV."
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "Why it was left out: ``index column``, ``not numeric`` or ``no values``."
+          }
+        },
+        "type": "object",
+        "required": [
+          "column",
+          "reason"
+        ],
+        "title": "DroppedColumn",
+        "description": "A column of a result CSV left out of the dataset."
       },
       "DroppedSubject": {
         "properties": {
@@ -7965,6 +8673,81 @@
         ],
         "title": "NiftiUploadProposal",
         "description": "Server-inferred metadata for a single uploaded NIfTI file."
+      },
+      "NormalizationSummary": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "title": "Reference",
+            "description": "Reference used: CN (cognitively normal), sex-matched \u2014 CN-Males or CN-Females by the subject's Sex, CN-All when Sex is missing or unrecognised."
+          },
+          "reference_age_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Age Min",
+            "description": "Youngest age the reference covers; null when no reference data is available."
+          },
+          "reference_age_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Age Max",
+            "description": "Oldest age the reference covers; null when no reference data is available."
+          },
+          "n_variables_with_reference": {
+            "type": "integer",
+            "title": "N Variables With Reference",
+            "description": "Variables that have reference centiles."
+          },
+          "n_subjects_normalized": {
+            "type": "integer",
+            "title": "N Subjects Normalized",
+            "description": "Subjects with at least one normalized value."
+          },
+          "n_subjects_missing_age": {
+            "type": "integer",
+            "title": "N Subjects Missing Age",
+            "description": "Subjects with results but no numeric Age: no normalized values."
+          },
+          "n_subjects_outside_age_range": {
+            "type": "integer",
+            "title": "N Subjects Outside Age Range",
+            "description": "Subjects with results whose Age is outside the reference range: no normalized values."
+          },
+          "n_values": {
+            "type": "integer",
+            "title": "N Values",
+            "description": "Normalized values computed."
+          },
+          "n_extrapolated": {
+            "type": "integer",
+            "title": "N Extrapolated",
+            "description": "Normalized values beyond the 1st or 99th reference centile, extrapolated from the outermost centiles and capped at |z| = 4."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reference",
+          "n_variables_with_reference",
+          "n_subjects_normalized",
+          "n_subjects_missing_age",
+          "n_subjects_outside_age_range",
+          "n_values",
+          "n_extrapolated"
+        ],
+        "title": "NormalizationSummary",
+        "description": "How subjects' values were normalized against the reference centiles."
       },
       "ParameterSpec": {
         "properties": {
@@ -9597,6 +10380,39 @@
         ],
         "title": "RejectedUploadFile",
         "description": "A file that was not written, and why."
+      },
+      "RenamedColumn": {
+        "properties": {
+          "column": {
+            "type": "string",
+            "title": "Column",
+            "description": "Column name as it appears in the result CSV."
+          },
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "Key the column is stored under in the dataset."
+          },
+          "pipeline_id": {
+            "type": "string",
+            "title": "Pipeline Id",
+            "description": "Pipeline whose result CSV holds the column."
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "Why: ``harmonized`` (a harmonized value whose name doesn't say so gets the ``_Harmonized`` suffix), ``conflict`` (another result already has a column of this name with different values) or ``participants`` (the participants file has a column of this name)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "column",
+          "key",
+          "pipeline_id",
+          "reason"
+        ],
+        "title": "RenamedColumn",
+        "description": "A result column stored under a key other than its own name."
       },
       "ReplacedOutput": {
         "properties": {
@@ -11489,6 +12305,160 @@
         ],
         "title": "VarGroupCatalogResponse",
         "description": "Response from GET /catalog/var-groups."
+      },
+      "ViewerVariable": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "Column name in the dataset CSVs; unique."
+          },
+          "column": {
+            "type": "string",
+            "title": "Column",
+            "description": "Column name in the source result CSV (differs from ``key`` when renamed)."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "Display name: the region name for ROI columns, the authored label for documented features, else the column name. Harmonized variables end in ' (harmonized)'."
+          },
+          "group_key": {
+            "type": "string",
+            "title": "Group Key",
+            "description": "Key of the variable's group (see ``DatasetGroup.key``)."
+          },
+          "group_label": {
+            "type": "string",
+            "title": "Group Label",
+            "description": "Display name of the variable's group."
+          },
+          "pipeline_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pipeline Ids",
+            "description": "Pipelines whose result CSV holds this variable, first one first. More than one when several results carry the same values (e.g. lesion volumes in both DLWMLS CSVs)."
+          },
+          "harmonized": {
+            "type": "boolean",
+            "title": "Harmonized",
+            "description": "True when the values are harmonized."
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit",
+            "description": "Unit string, e.g. 'mm\u00b3', when declared."
+          },
+          "ref_var": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Var",
+            "description": "Variable name (``VarName``) of this variable's curves in the reference centile CSVs under ``/catalog/resources/reference_data/centiles/``; null when there is no reference. Harmonized DLMUSE volumes (``H_DL_MUSE_Volume_*``) use the ``DL_MUSE_Volume_*`` curves."
+          },
+          "n": {
+            "type": "integer",
+            "title": "N",
+            "description": "Subjects with a value."
+          },
+          "mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean",
+            "description": "Mean over subjects with a value."
+          },
+          "sd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sd",
+            "description": "Sample standard deviation; null when n < 2."
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min",
+            "description": "Smallest value."
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max",
+            "description": "Largest value."
+          },
+          "label_info": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabelInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Segmentation labels for ROI variables (for highlighting the region on the MRI), as in ``batch_features.label_map`` of GET /projects/{id}/results/{pipeline_id} for the first of ``pipeline_ids``."
+          },
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeatureDefinition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Authored feature definition, when the pipeline documents this column."
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "column",
+          "label",
+          "group_key",
+          "group_label",
+          "pipeline_ids",
+          "harmonized",
+          "n"
+        ],
+        "title": "ViewerVariable",
+        "description": "One result variable of the dataset: a column of the data CSV."
       }
     }
   }
