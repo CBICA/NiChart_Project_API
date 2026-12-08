@@ -29,6 +29,7 @@ from app.routers.intermediate import router as intermediate_router
 from app.routers.jobs import jobs_router, project_router as jobs_project_router
 from app.routers.projects import router as projects_router
 from app.routers.results import router as results_router
+from app.routers.viewer import router as viewer_router
 from app.routers.test_endpoints import router as test_router
 
 try:
@@ -237,6 +238,7 @@ def create_app() -> FastAPI:
     app.include_router(jobs_project_router)
     app.include_router(jobs_router)
     app.include_router(results_router)
+    app.include_router(viewer_router)
 
     settings = get_settings()
     # Mounted conditionally: when the feature is off these paths 404, which is

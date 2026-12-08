@@ -3,8 +3,9 @@
 ## Purpose
 
 This repository contains a **Python FastAPI server** that replaces the backend of the
-NiChart Streamlit application (`../NiChart_Project`, read-only reference). It exposes a
-well-documented REST API consumed by a React UI (`../NiChart_UI`, read-only reference).
+NiChart Streamlit application ([CBICA/NiChart_Project](https://github.com/CBICA/NiChart_Project)
+on GitHub, read-only reference). It exposes a well-documented REST API consumed by a React
+UI (`../NiChart_Project_FrontEnd`, read-only reference).
 
 The application lets users run containerized medical-imaging processing pipelines, upload
 imaging data, inspect results, and explore results interactively (centile plots, masked
@@ -310,6 +311,8 @@ NICHART_DATA_ROOT/
         │   ├── bids/
         │   └── idat/
         ├── _working/          ← metadata.json, inferred_data_paths.csv, etc.
+        │   └── viewer/        ← viewer dataset: data.csv, normalized.csv, manifest.json
+        │                         (derived; rebuilt by POST /projects/{id}/viewer/dataset)
         └── <tool_outputs>/    ← e.g. dlmuse_vol/, dlmuse_seg/, ml_biomarkers/
 ```
 
@@ -520,13 +523,26 @@ GET    /jobs/pipelines/{run_id}/logs
 DELETE /jobs/pipelines/{run_id}
 ```
 
+### Viewer
+```
+GET    /projects/{project_id}/viewer/dataset            → status (missing | stale | ready) + summary
+POST   /projects/{project_id}/viewer/dataset            → prepare / update the dataset
+GET    /projects/{project_id}/viewer/dataset/variables  → result variables (key, label, group, ref_var, …)
+GET    /projects/{project_id}/viewer/dataset/data       ?values=raw|z|centile → CSV
+```
+The dataset joins every pipeline result CSV in the project with participants.csv and adds
+z-scores against the CN reference centiles (sex-matched). Rules (column keys, harmonized
+naming, reference matching, z interpolation) are in `app/services/viewer_dataset_service.py`'s
+docstring; the frontend contract is `docs/frontend-brief-viewer-v2.md`.
+
 ---
 
 ## Decisions deferred / requiring discussion
 
 - DICOM staging cleanup policy: default TTL is 24 h (configurable); explicit DELETE also available.
 - Participants CSV edit: PATCH does a full replace for now. Row-level merge is a future option.
-- Results / viewer API (centile data, NIfTI slice serving) — **separate future phase**.
+- NIfTI slice serving — **separate future phase**. (The viewer dataset with centile-normalized
+  values is implemented: see Viewer under the API surface.)
 - Pipeline run store persistence across restarts — in-memory MVP; file-backed future option.
 - Max upload size limits and multipart chunking for very large files.
 
@@ -541,4 +557,4 @@ DELETE /jobs/pipelines/{run_id}
 - **Isolated dev environment.** All development in Docker; no host-native installs.
 - **No half-finished implementations.** Stubs are fine (raise `NotImplementedError`),
   but partial implementations that silently misbehave are not.
-- **Read-only references**: `../NiChart_Project` and `../NiChart_UI` — never modify.
+- **Read-only references**: the reference app (`CBICA/NiChart_Project` on GitHub) and `../NiChart_Project_FrontEnd` — never modify.
