@@ -326,6 +326,13 @@ def build_slots(
             slot.consumers.append(
                 SlotConsumer(step_id=step.id, input=label, path=_rel(path, study_dir))
             )
+            # What the reading tool says it needs of it (e.g. participants.csv columns).
+            if slot.type == "file":
+                slot.rules += [
+                    (r, "tool_declared")
+                    for r in _tool_rules(tools_path, step.tool, label, "input")
+                    if r.pattern is None and r.csv_columns
+                ]
 
     return [slots[sid] for sid in order]
 
@@ -498,8 +505,22 @@ def _matches(pattern: str, rel: Path, mrid: str | None) -> bool:
     return fnmatch.fnmatch(str(rel), probe)
 
 
+def participants_columns(raw_requires: list) -> tuple[str, ...]:
+    """The participants.csv columns a pipeline requires (its ``csv_has_columns``)."""
+    cols: list[str] = []
+    for item in raw_requires or []:
+        if isinstance(item, dict):
+            for c in item.get("csv_has_columns") or []:
+                if isinstance(c, str):
+                    cols.append(c)
+                elif isinstance(c, dict) and c.get("name"):
+                    cols.append(str(c["name"]))
+    return tuple(dict.fromkeys(cols))
+
+
 def evaluate_slot(
-    slot: _Slot, study_dir: Path, subjects: list[str] | None
+    slot: _Slot, study_dir: Path, subjects: list[str] | None,
+    participants_cols: tuple[str, ...] = (),
 ) -> IntermediateSlot:
     """Turn an internal slot into its API form, checking it against disk."""
     path = study_dir / slot.path
@@ -516,13 +537,36 @@ def evaluate_slot(
         )
 
     if slot.kind == "project_input":
+        # Raw data isn't uploaded here, but what it must contain is still shown: for
+        # participants.csv, the columns the pipeline (and the tools reading it) need.
+        hint = _project_input_hint(slot.path)
+        rules = list(slot.rules)
+        if hint.type == "participants" and participants_cols:
+            rules.insert(0, (
+                ContentRule(pattern=None, per_subject=False, csv_columns=participants_cols),
+                "pipeline_requires",
+            ))
+        # Merged into one requirement per file (columns unioned, the pipeline's first),
+        # credited to the pipeline when it requires any of them.
+        from_pipeline = any(s == "pipeline_requires" for _r, s in rules)
+        rules = [(r, "pipeline_requires" if from_pipeline and r.pattern is None else s)
+                 for r, s in _dedupe_rules(rules)]
+        for rule, source in rules:
+            requirement, _matched = _evaluate_rule(path, slot.type, rule, source, subjects)
+            requirements.append(requirement)
+            if present and requirement.problem:
+                problems.append(requirement.problem)
+        if not present and not requirements:   # a requirement already says it's missing
+            problems.append("No data at this path yet.")
         return IntermediateSlot(
             slot_id=slot.slot_id, path=slot.path, type=slot.type, kind=slot.kind,
             consumed_by=slot.consumers,
-            project_input_hint=_project_input_hint(slot.path),
+            project_input_hint=hint,
+            required_contents=requirements,
             present=present,
-            status="met" if present else "missing",
-            problems=[] if present else ["No data at this path yet."],
+            status=("missing" if not present
+                    else "partial" if any(r.status != "met" for r in requirements) else "met"),
+            problems=problems,
         )
 
     rules = _dedupe_rules(slot.rules)
@@ -600,10 +644,13 @@ def get_requirements(
         study_dir, pipeline.steps, start_from_step, settings.tools_path
     )
     subjects = subject_set(study_dir)
+    cols = participants_columns(
+        catalog_service.get_pipeline_raw_requires(settings.pipelines_path, pipeline_id)
+    )
     return IntermediateInputsResponse(
         pipeline_id=pipeline_id,
         start_from_step=start_from_step,
-        slots=[evaluate_slot(s, study_dir, subjects) for s in slots],
+        slots=[evaluate_slot(s, study_dir, subjects, cols) for s in slots],
     )
 
 

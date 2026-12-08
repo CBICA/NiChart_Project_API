@@ -110,7 +110,38 @@ def test_participants_slot_points_at_its_own_uploader(data_client):
     slot = _slot(_inputs(data_client).json(), "project.participants/participants.csv")
     assert slot["kind"] == "project_input"
     assert slot["project_input_hint"] == {"type": "participants", "code": None}
-    assert slot["required_contents"] == []
+
+
+PARTICIPANTS_SLOT = "project.participants/participants.csv"
+
+
+def test_participants_slot_lists_the_columns_the_pipeline_requires(data_client):
+    """The pipeline's csv_has_columns (what the readiness check uses) are shown on the
+    participants.csv slot, before the file exists."""
+    _make_project(data_client)
+    slot = _slot(_inputs(data_client).json(), PARTICIPANTS_SLOT)
+    [req] = slot["required_contents"]
+    assert req["pattern"] == "participants.csv"
+    assert req["csv_columns"][:4] == ["MRID", "Age", "Sex", "DX"]
+    assert req["source"] == "pipeline_requires"
+    assert req["status"] == "missing"
+    assert slot["status"] == "missing"
+
+
+def test_participants_slot_checks_the_columns(data_client, tmp_path):
+    _make_project(data_client)
+    pdir = tmp_path / "LOCAL_USER" / PROJECT / "participants"
+    pdir.mkdir(parents=True, exist_ok=True)
+    (pdir / "participants.csv").write_text("MRID,Age,DX\nS1,70,CN\n")
+    slot = _slot(_inputs(data_client).json(), PARTICIPANTS_SLOT)
+    [req] = slot["required_contents"]
+    assert req["status"] == "invalid" and "Sex" in req["problem"]
+    assert slot["status"] == "partial"
+
+    (pdir / "participants.csv").write_text("MRID,Age,Sex,DX\nS1,70,F,CN\n")
+    slot = _slot(_inputs(data_client).json(), PARTICIPANTS_SLOT)
+    assert slot["required_contents"][0]["status"] == "met"
+    assert slot["status"] == "met"
 
 
 def test_dlmuse_seg_is_absent_because_no_running_step_reads_it(data_client):

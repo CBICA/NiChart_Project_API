@@ -72,6 +72,12 @@ async def _sync_participants_after_convert(
         except Exception:
             _log.exception("Removing DICOM staging %s after conversion failed", staging_id)
 
+def _modality_label(code: str) -> str:
+    from app import modalities
+    m = modalities.BY_CODE.get(code)
+    return m.label if m else code
+
+
 _AUTH_ERRORS = {
     401: {"model": ErrorDetail, "description": "Missing or invalid token."},
     403: {"model": ErrorDetail, "description": "Access denied to this project."},
@@ -225,7 +231,7 @@ async def convert_dicom(
 
     direct_steps: list[job_service.DirectStep] = []
     targets: dict[tuple[str, str], str] = {}
-    for mapping in body.series_mappings:
+    for n, mapping in enumerate(body.series_mappings, start=1):
         series_dir, patient_id = organized[mapping.series_uid]
         mrid = mapping.mrid or patient_id or "subject"
         # Two series converted to the same MRID and modality would write one file.
@@ -252,13 +258,16 @@ async def convert_dicom(
         modality_dir.mkdir(parents=True, exist_ok=True)
 
         direct_steps.append(job_service.DirectStep(
-            step_id=f"convert_{mapping.nichart_modality}_{mapping.series_uid[:8]}",
+            # Numbered: series UIDs share long prefixes (the scanner's root), so a UID
+            # fragment isn't unique, and two steps with one id get mixed up.
+            step_id=f"convert_{n:02d}_{mapping.nichart_modality}",
             tool_id="dcm2niix",
             mount_paths={
                 "input": str(series_dir),
                 "output": str(modality_dir),
             },
             params={"mrid": mrid},
+            label=f"{_modality_label(mapping.nichart_modality)} · {mrid}",
         ))
 
     run = job_service.create_direct_run(

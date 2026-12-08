@@ -296,12 +296,14 @@ class SlotContentRequirement(BaseModel):
         default=None,
         description="Columns the file must contain when parsed as CSV; null if not a CSV.",
     )
-    source: Literal["pipeline_path", "tool_declared"] = Field(
+    source: Literal["pipeline_path", "tool_declared", "pipeline_requires"] = Field(
         description=(
             "Where the requirement comes from. 'pipeline_path': a step at or after "
             "the start step reads this exact path, so it must exist whatever any "
             "tool declares. 'tool_declared': the producing tool's output contents "
-            "or a consuming tool's input contents."
+            "or a consuming tool's input contents. 'pipeline_requires': the "
+            "pipeline's own requirements (participants.csv columns from its "
+            "``csv_has_columns``, the same ones the readiness check uses)."
         )
     )
     status: Literal["met", "missing", "invalid"] = Field(

@@ -15,7 +15,8 @@ from pathlib import Path
 import pydicom
 from fastapi import HTTPException
 
-from app.models.dicom import SeriesInfo
+from app import dicom_series_types as series_types
+from app.models.dicom import DicomHeader, SeriesDetection, SeriesInfo
 from app.services.path_security import (
     ArchiveTooLargeError,
     PathEscapeError,
@@ -102,7 +103,8 @@ def _resolve_staging(project_path: Path, staging_id: str) -> Path:
 # ── Series inspection ─────────────────────────────────────────────────────────
 
 def inspect_dicom_series(project_path: Path, staging_id: str) -> list[SeriesInfo]:
-    """Read DICOM headers in the staging area; return one SeriesInfo per series."""
+    """Read DICOM headers in the staging area; return one SeriesInfo per series, each with
+    its detected type and a suggested NiChart modality (``app/dicom_series_types.py``)."""
     staging_dir = _resolve_staging(project_path, staging_id)
 
     series: dict[str, dict] = defaultdict(lambda: {
@@ -111,6 +113,7 @@ def inspect_dicom_series(project_path: Path, staging_id: str) -> list[SeriesInfo
         "modality": None,
         "study_date": None,
         "patient_id": None,
+        "headers": None,
         "files": [],
     })
 
@@ -133,21 +136,63 @@ def inspect_dicom_series(project_path: Path, staging_id: str) -> list[SeriesInfo
                 s["study_date"] = str(ds.get("StudyDate", "")).strip() or None
             if not s["patient_id"]:
                 s["patient_id"] = str(ds.get("PatientID", "")).strip() or None
+            if s["headers"] is None:
+                s["headers"] = series_types.read_headers(ds)
         except Exception:
             continue
 
-    return [
-        SeriesInfo(
+    # In scanner order: by patient, study date, then series number.
+    found = sorted(
+        (s for s in series.values() if s["series_uid"]),
+        key=lambda s: (s["patient_id"] or "", s["study_date"] or "",
+                       series_types.first_number((s["headers"] or {}).get("SeriesNumber")) or 0,
+                       s["series_description"] or ""),
+    )
+    views = [series_types.SeriesView(s["headers"] or {}, s["modality"] or "") for s in found]
+    detections = [series_types.detect(v) for v in views]
+
+    # One suggestion per PatientID and modality: each scan can hold one image per modality,
+    # and scanners often write two candidates (Siemens' uncorrected "ND" copy, a repeat).
+    best: dict[tuple[str, str], int] = {}
+    for i, (s, v, d) in enumerate(zip(found, views, detections)):
+        if d is None or not d.supported:
+            continue
+        key = (s["patient_id"] or "", d.modality)
+        j = best.get(key)
+        if j is None or series_types.preference(v, d, len(s["files"])) > series_types.preference(
+                views[j], detections[j], len(found[j]["files"])):
+            best[key] = i
+
+    labels = dict(series_types.HEADER_FIELDS)
+    out: list[SeriesInfo] = []
+    for i, (s, d) in enumerate(zip(found, detections)):
+        suggested = note = None
+        if d is not None and d.supported:
+            j = best[(s["patient_id"] or "", d.modality)]
+            if j == i:
+                suggested = d.modality
+            else:
+                other = found[j]["series_description"] or found[j]["series_uid"]
+                who = f"PatientID {s['patient_id']}" if s["patient_id"] else "this scan"
+                note = (f"Another series of {who} also looks like {d.label} (“{other}”) and was "
+                        f"suggested instead: each scan can have one image per modality.")
+        out.append(SeriesInfo(
             series_uid=s["series_uid"],
             series_description=s["series_description"],
             modality=s["modality"],
             study_date=s["study_date"],
             patient_id=s["patient_id"],
             num_files=len(s["files"]),
-        )
-        for s in series.values()
-        if s["series_uid"]
-    ]
+            detection=None if d is None else SeriesDetection(
+                type_id=d.type_id, label=d.label, modality=d.modality, supported=d.supported,
+                basis=d.basis, reason=d.reason, note=d.note,
+            ),
+            suggested_modality=suggested,
+            suggestion_note=note,
+            headers=[DicomHeader(keyword=k, label=labels[k], value=val)
+                     for k, val in (s["headers"] or {}).items()],
+        ))
+    return out
 
 
 # ── Series file organisation ──────────────────────────────────────────────────

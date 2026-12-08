@@ -1,0 +1,103 @@
+name: Brain2Vec ONNX Preprocessing (Fast, Experimental)
+description: >
+  Skull-strips T1-weighted scans with the ONNX DLICV model and affinely registers
+  each masked brain to the Brain2Vec registration template, producing the
+  skull-stripped, template-aligned images Brain2Vec expects. This is a single
+  C++/ONNX Runtime step that replaces the DLMUSE -> binarize -> align chain used
+  by the standard Brain2Vec pipeline.
+
+  EXPERIMENTAL, and the reason the whole fast pipeline carries that label: this
+  step is not deterministic. Measured 2026-12-03, two identical consecutive runs
+  of the same single scan produced different aligned images, and the Brain2Vec
+  embeddings computed from them differed by cosine similarity 0.99361 (max
+  absolute difference 4.8e-02, mean 6.5e-03). For scale, the inference step
+  itself reproduces the Python implementation to 6.6e-06 on identical input, so
+  essentially all of the fast pipeline's run-to-run variation enters here. The
+  cause is the ITK multi-resolution rigid+affine registration, whose optimizer
+  frequently exhausts its 200-iteration budget rather than converging.
+
+  It has also not been validated against the standard pipeline's DLMUSE-based
+  preprocessing on a cohort, so the two are not known to be interchangeable.
+  Prefer the standard Brain2Vec pipeline for results you intend to publish or
+  for anything that needs to be reproducible.
+
+github_url: https://github.com/CBICA/nichart_onnx_inference
+
+inputs:
+  t1_img:
+    type: directory
+    description: >
+      Directory of raw T1 scans named {MRID}.nii.gz. The MRID is taken from the
+      filename with the .nii.gz extension removed. The directory is walked
+      recursively; non-NIfTI files are ignored, so sidecars such as the
+      _provenance.json NiChart writes into published output directories are
+      harmless. Only the .nii.gz extension is recognised, not plain .nii.
+
+outputs:
+  prep_dir:
+    type: directory
+    description: Skull-stripped scans affinely aligned to the Brain2Vec template.
+    # Named by preprocessing_impl.hpp: out_dir + mrid + "_dlicv_aligned.nii.gz".
+    # The intermediate {MRID}_dlicv.nii.gz mask is deleted after alignment.
+    contents:
+      - pattern: "{MRID}_dlicv_aligned.nii.gz"
+        per_subject: true
+
+mounts:
+  t1_img:
+    path_in_container: /input/t1
+    mode: ro
+  prep_dir:
+    path_in_container: /output/prep
+    mode: rw
+
+parameters: {}
+
+resources:
+  vcpus: 4
+  memory: 8000
+  gpus: 1
+
+# Measured 2026-12-03 on cbica/nichart_onnx_inference:0.1.0-gpu (GTX 1080 Ti,
+# driver 535.247.01) on real IXI T1s (~8 MB each): 7 s at N=1 and 14 s at N=3,
+# i.e. ~3.5 s fixed plus ~3.5 s/subject. The CPU image takes 41 s for the same
+# N=3 batch, so the GPU is worth about 3x here; the ITK registration stage runs
+# on the CPU either way, which is why the gap is not larger.
+#
+# SIZE DEPENDENT, unlike the inference step: the registration works on the input
+# at its own resolution. A batch of 8 small synthetic 85 KB test images finished
+# in 15.5 s (~1.5 s/subject). The value below is taken from the real-data
+# measurement, since overestimating only makes queue-drain estimates
+# conservative while underestimating misleads the UI.
+fixed_seconds: 4
+time_per_subject_seconds: 3.5
+
+container:
+  image: cbica/nichart_onnx_inference:0.1.0-gpu
+  # Dockerfile.cpu/.gpu set CMD and no ENTRYPOINT, so the rendered command is a
+  # complete command line rather than arguments to a runscript: Singularity must
+  # exec it. Declared explicitly because tests/test_catalog.py requires any
+  # command not starting with '-' to say so, rather than relying on the
+  # backend's guess (which would also be 'exec' here, but silently).
+  singularity_run_mode: exec
+  # Positional CLI: <in_dir> <reg_template> <out_dir> <icv_weights>
+  #                 [reg_threads] [infer] [intra_op] [inter_op]
+  #
+  # The trailing slashes on BOTH directory arguments are REQUIRED. This code
+  # builds paths by plain concatenation, with no separator inserted:
+  #   dlicv_impl.hpp:110        in_dir + mrid
+  #   preprocessing_impl.hpp:25 out_dir + mrid + "_dlicv_aligned.nii.gz"
+  # Without them you get "/input/t1IXI227-Guys-0813.nii.gz" and
+  # "/output/prepIXI227-Guys-0813_dlicv_aligned.nii.gz".
+  #
+  # The template and weights are baked into the image rather than passed as
+  # mounts: in cloud mode only the user's own data is bind-mounted.
+  # The template is byte-identical (md5 2047802a51633fc3c2094d645d5e0b26) to the
+  # ICBM152 DLICV template cbica/nifti-align-to-mni already aligns to, so this
+  # step targets the same space as the standard pipeline's align step.
+  command: >-
+    preprocessing {t1_img}/
+    /opt/nichart/registration/img_template.nii.gz
+    {prep_dir}/
+    /opt/nichart/weights/brain2vec_segmenter_base_patch8_dec512d8b.onnx
+    4 2 4 1

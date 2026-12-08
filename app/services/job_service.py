@@ -94,6 +94,9 @@ class _ChunkRecord:
 class _StepRecord:
     step_id: str
     tool_id: str
+    # Display name for steps not from a pipeline YAML (e.g. "T1-weighted · SUBJ01 (…)"
+    # for a DICOM conversion); pipeline steps are named by the plan.
+    label: str | None = None
     status: str = "pending"
     submitted_at: datetime | None = None
     finished_at: datetime | None = None
@@ -1135,6 +1138,7 @@ def _run_to_dict(run: _RunRecord) -> dict:
             {
                 "step_id": s.step_id,
                 "tool_id": s.tool_id,
+                "label": s.label,
                 "status": s.status,
                 "submitted_at": s.submitted_at.isoformat() if s.submitted_at else None,
                 "finished_at": s.finished_at.isoformat() if s.finished_at else None,
@@ -1193,6 +1197,7 @@ def _run_from_dict(d: dict) -> _RunRecord:
         _StepRecord(
             step_id=s["step_id"],
             tool_id=s["tool_id"],
+            label=s.get("label"),
             status=s["status"],
             submitted_at=_dt(s.get("submitted_at")),
             finished_at=_dt(s.get("finished_at")),
@@ -2230,6 +2235,7 @@ class DirectStep:
     tool_id: str
     mount_paths: dict[str, str]
     params: dict[str, Any] = field(default_factory=dict)
+    label: str | None = None   # display name (see _StepRecord.label)
 
 
 async def run_direct_steps_task(
@@ -2269,7 +2275,12 @@ async def _run_direct_steps(
     study_dir: Path | None = None,
     execution_mode: str = "",
 ) -> None:
-    """Background task: execute a list of pre-resolved steps sequentially."""
+    """Background task: execute a list of pre-resolved steps sequentially.
+
+    Potential improvement (see CLAUDE.md, "Decisions deferred"): DICOM conversion sends one
+    step per series, so on the cloud that's one Batch job per series, each waiting for the
+    last — mostly queue and container start-up time for large uploads.
+    """
     run.status = "running"
     _save_run(run)
 
@@ -2494,7 +2505,7 @@ def create_direct_run(
         project_id=project_id,
         pipeline_id=pipeline_id,
         total_steps=len(direct_steps),
-        steps=[_StepRecord(step_id=s.step_id, tool_id=s.tool_id) for s in direct_steps],
+        steps=[_StepRecord(step_id=s.step_id, tool_id=s.tool_id, label=s.label) for s in direct_steps],
     )
     _save_run(run)
     return run
@@ -2633,6 +2644,7 @@ def _step_record_to_status(s: _StepRecord) -> StepStatus:
     return StepStatus(
         step_id=s.step_id,
         tool_id=s.tool_id,
+        label=s.label,
         status=s.status,
         submitted_at=s.submitted_at,
         finished_at=s.finished_at,

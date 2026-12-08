@@ -1,0 +1,88 @@
+name: Brain2Vec ONNX Embedding Extraction (Fast, Experimental)
+description: >
+  Extracts 768-dimensional Brain2Vec embeddings from skull-stripped,
+  template-aligned T1 scans using a C++/ONNX Runtime implementation of the
+  Brain2Vec masked autoencoder (ViT-Base, patch size 8). Produces one CSV row per
+  subject (MRID + feature_0000 ... feature_0767).
+
+  Validated against the Python Brain2Vec container (cbica/nichart_brain2vec:1.0.2-wrapped)
+  on 2026-12-03: given byte-identical input, the two implementations agree to
+  float32 precision -- cosine similarity 1.00000000, max absolute difference
+  6.57e-06, mean 5.42e-07 across the 768 dimensions, with identical CSV headers.
+  This step is therefore a faithful reimplementation; the experimental label on
+  the pipeline comes from its preprocessing step, not from this one.
+
+github_url: https://github.com/CBICA/nichart_onnx_inference
+
+inputs:
+  t1_img:
+    type: directory
+    description: >
+      Skull-stripped, template-aligned scans named {MRID}_dlicv_aligned.nii.gz,
+      as written by brain2vec_onnx_preprocess. Walked recursively; non-NIfTI
+      files are ignored. Only the .nii.gz extension is recognised.
+
+outputs:
+  out_csv:
+    type: file
+    description: CSV of Brain2Vec embeddings; columns are MRID, feature_0000 ... feature_0767.
+    merge: csv_concat
+    csv_columns: [MRID]
+    rows_per_subject: true
+
+mounts:
+  t1_img:
+    path_in_container: /input/t1
+    mode: ro
+  out_csv:
+    path_in_container: /output/Brain2Vec_Embeddings.csv
+    mode: rw
+
+parameters: {}
+
+resources:
+  vcpus: 4
+  memory: 6000
+  gpus: 1
+
+# Measured 2026-12-03 on cbica/nichart_onnx_inference:0.1.0-gpu (GTX 1080 Ti,
+# driver 535.247.01): 4 s at N=1 and 7 s at N=8, i.e. ~3.6 s fixed plus
+# ~0.43 s/subject. Most of the fixed cost is container start plus loading the
+# 339 MB ViT weights. Input size does not matter here -- every scan is resampled
+# to 128^3 before the encoder sees it -- so these figures should hold across
+# cohorts, unlike the preprocessing step's.
+# For comparison, the Python Brain2Vec container measures 12 s fixed plus
+# 0.36 s/subject, so the speedup of this path is in preprocessing, not here.
+fixed_seconds: 4
+time_per_subject_seconds: 0.45
+
+container:
+  image: cbica/nichart_onnx_inference:0.1.0-gpu
+  # Dockerfile.cpu/.gpu set CMD and no ENTRYPOINT, so the rendered command is a
+  # complete command line rather than arguments to a runscript: Singularity must
+  # exec it. Declared explicitly because tests/test_catalog.py requires any
+  # command not starting with '-' to say so, rather than relying on the
+  # backend's guess (which would also be 'exec' here, but silently).
+  singularity_run_mode: exec
+  # Positional CLI: <in_dir> <weights> [infer] [intra_op] [inter_op]
+  #                 [mem_available] [mem_per_iter] [out_path] [mrid_strip_suffix]
+  #
+  # out_path ending in .csv selects CSV over the CLI's default JSON.
+  #
+  # mrid_strip_suffix removes "_dlicv_aligned" from each MRID, because the
+  # dataloader derives the MRID from the filename stem. Without it every row
+  # would be keyed "{MRID}_dlicv_aligned" and would not match the project's
+  # subject IDs, so subject-coverage would count every subject as dropped.
+  #
+  # The intermediate values are the CLI defaults (infer=1, intra_op=16,
+  # inter_op=1) with the memory guards disabled (0 0), which is what the
+  # upstream example uses.
+  # Trailing slash on {t1_img} for consistency with brain2vec_onnx_preprocess,
+  # where it is load-bearing. This CLI reaches the directory only through
+  # DataLoader's directory iterator, so it does not strictly need one.
+  command: >-
+    brain2vec_inference {t1_img}/
+    /opt/nichart/weights/brain2vec_base_patch8_dec512d8b.onnx
+    1 16 1 0 0
+    {out_csv}
+    _dlicv_aligned

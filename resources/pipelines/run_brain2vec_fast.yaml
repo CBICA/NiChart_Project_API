@@ -1,0 +1,81 @@
+pipeline_name: Brain2Vec (Fast, Experimental)
+root_pipeline: brain2vec
+harmonized: false
+fast: true
+modalities: [T1]
+# Why experimental (kept here, out of the UI): the preprocessing step is not
+# deterministic. Two identical runs of the same scan gave embeddings differing by
+# cosine similarity 0.99361, because the ITK registration does not converge to the
+# same transform each time. The inference step reproduces the Python Brain2Vec
+# container to float32 precision (cosine 1.00000000) on identical input, so the
+# variation is entirely in preprocessing. This path has also not been validated
+# to reproduce the standard pipeline's embeddings on a cohort; the standard
+# pipeline is the one whose brain-age accuracy was measured (r=0.929 / MAE 5.96 y
+# on 30 IXI subjects).
+# Runtimes per scan on a GTX 1080 Ti, from the tools' measured estimates: this
+# pipeline ~4 s (preprocess 3.5 + inference 0.45); the standard one ~80 s (DLMUSE
+# 70, DLICV-to-MNI 9, binarize 0.1, Brain2Vec 0.36), or ~10 s when DLMUSE output
+# is already in the project (its step is reused).
+description: |
+  A faster version of Brain2Vec: typically about 4 s per scan, against about 80 s
+  for the standard pipeline (about 10 s if DLMUSE has already been run on the
+  project). Experimental: results vary slightly between runs and aren't validated
+  against the standard pipeline, so use the standard one for results you'll publish.
+
+docs_id: brain2vec
+
+input_notes:
+  - "Upload raw (unprocessed) T1 images — not skull-stripped, bias-corrected or registered T1s."
+  - "This pipeline skull-strips and aligns your scans for you; upload the raw images as they came off the scanner."
+
+categories:
+  - feature-extraction
+  - new
+
+requires:
+  - needs_T1
+
+steps:
+  # ── Preprocessing ───────────────────────────────────────────────────────────
+  # One ONNX step in place of the standard pipeline's DLMUSE -> binarize ->
+  # align chain. It registers to the Brain2Vec repo's own img_template.nii.gz,
+  # which is byte-identical to the ICBM152 DLICV template the standard pipeline
+  # aligns to, so both pipelines put Brain2Vec's input in the same space.
+  #
+  # The output path is deliberately NOT shared with the standard pipeline's
+  # ${STUDY}/t1_mni: the filenames differ ({MRID}_dlicv_aligned.nii.gz here vs
+  # the align tool's own naming), and the masks come from different models, so
+  # letting the two pipelines reuse each other's cache would silently mix
+  # implementations.
+  - id: run_brain2vec_onnx_preprocess
+    tool: brain2vec_onnx_preprocess
+    inputs:
+      t1_img: ${STUDY}/t1
+    outputs:
+      prep_dir: ${STUDY}/t1_b2v_onnx
+
+  # ── Inference ───────────────────────────────────────────────────────────────
+  - id: run_brain2vec_onnx
+    tool: brain2vec_onnx
+    inputs:
+      t1_img: ${STUDY}/t1_b2v_onnx
+    outputs:
+      out_csv: ${STUDY}/brain2vec_onnx/Brain2Vec_Embeddings.csv
+    params: {}
+
+outputs:
+  download_dirs:
+    - ${STUDY}/brain2vec_onnx
+  tabular_output:
+    - ${STUDY}/brain2vec_onnx/Brain2Vec_Embeddings.csv
+
+results:
+  batch_features:
+    file: "brain2vec_onnx/Brain2Vec_Embeddings.csv"
+    display_name: "Brain2Vec Embeddings (Fast)"
+    mrid_column: "MRID"
+    default_unit: "a.u."
+    # Latent embedding dimensions; per-column definitions are not meaningful.
+    # Mirrors run_brain2vec.yaml, which documents the embedding as a whole
+    # rather than its 768 dimensions individually.
+    features: {}

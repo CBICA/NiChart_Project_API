@@ -14,3 +14,5 @@ run_nichart_ravens_toolkit # CPU-only
 run_brain2vec_ba # not validated yet, brain2vec still in
 run_fireants_mni_registration # was a test, not needed separately
 run_spare_all_cvm # No models available for unharmonized/cvm combo
+run_brain2vec_fast # experimental ONNX path; a failed registration aborts the whole batch, and cloud runs fail silently
+

@@ -164,6 +164,78 @@
         }
       }
     },
+    "/auth/resend-confirmation": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Resend the sign-up confirmation email",
+        "description": "Public (no sign-in). For an account that signed up but never confirmed its email: looks the address up in the user pool and, only if that account is still unconfirmed, has Cognito send a new confirmation email. The answer is the same whether or not the address has an account, or is already confirmed. An address gets at most one email every two minutes; 429 when the server-wide limit is reached. Cloud mode only (404 in local mode, where there are no accounts).",
+        "operationId": "resend_confirmation_auth_resend_confirmation_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResendConfirmationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResendConfirmationResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Local mode: no accounts on this server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a valid email address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests; try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server can't reach the user pool.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/logout": {
       "get": {
         "tags": [
@@ -6810,6 +6882,33 @@
         "title": "DicomConvertResult",
         "description": "Response after a conversion job is successfully submitted."
       },
+      "DicomHeader": {
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "title": "Keyword",
+            "description": "DICOM keyword, e.g. 'InversionTime'."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "Label to show, e.g. 'Inversion time TI (ms)'."
+          },
+          "value": {
+            "type": "string",
+            "title": "Value",
+            "description": "The value as text; multiple values joined with a backslash."
+          }
+        },
+        "type": "object",
+        "required": [
+          "keyword",
+          "label",
+          "value"
+        ],
+        "title": "DicomHeader",
+        "description": "One DICOM header value of a series, for display."
+      },
       "DicomSeriesListing": {
         "properties": {
           "staging_id": {
@@ -9194,6 +9293,12 @@
             "title": "Modalities",
             "description": "Imaging/data modalities this pipeline requires (e.g. ['T1'], ['T1', 'FLAIR'], ['PET'], ['idat']), derived from its 'needs_*' prerequisites. Empty for pipelines with no modality requirement (e.g. the test pipeline)."
           },
+          "fast": {
+            "type": "boolean",
+            "title": "Fast",
+            "description": "True for a faster, experimental implementation of a pipeline that also has a standard version in the same root_pipeline group (e.g. Brain2Vec's ONNX path). Clients offer it as a Standard / Fast (Experimental) toggle.",
+            "default": false
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/PipelineStep"
@@ -9945,6 +10050,12 @@
             "type": "array",
             "title": "Modalities",
             "description": "Imaging/data modalities this pipeline requires (e.g. ['T1'], ['T1', 'FLAIR'], ['PET'], ['idat']), derived from its 'needs_*' prerequisites. Empty for pipelines with no modality requirement (e.g. the test pipeline)."
+          },
+          "fast": {
+            "type": "boolean",
+            "title": "Fast",
+            "description": "True for a faster, experimental implementation of a pipeline that also has a standard version in the same root_pipeline group (e.g. Brain2Vec's ONNX path). Clients offer it as a Standard / Fast (Experimental) toggle.",
+            "default": false
           }
         },
         "type": "object",
@@ -10502,6 +10613,32 @@
         "title": "ReplacedOutput",
         "description": "An output directory or file this step replaced, and what had written it."
       },
+      "ResendConfirmationRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "ResendConfirmationRequest"
+      },
+      "ResendConfirmationResult": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "ResendConfirmationResult"
+      },
       "ResourceSpec": {
         "properties": {
           "vcpus": {
@@ -10917,6 +11054,75 @@
         "title": "RunPlanStep",
         "description": "Predicted treatment of one pipeline step, had the run been submitted now."
       },
+      "SeriesDetection": {
+        "properties": {
+          "type_id": {
+            "type": "string",
+            "title": "Type Id",
+            "description": "Series type id, e.g. 't1', 'dwi', 'localizer'."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "Series type for display, e.g. 'Diffusion-weighted (DWI / DTI)'."
+          },
+          "modality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modality",
+            "description": "NiChart modality code when NiChart can process this type; null when it can't."
+          },
+          "supported": {
+            "type": "boolean",
+            "title": "Supported",
+            "description": "True when NiChart can process this type (modality is set)."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "dicom_modality",
+              "image_type",
+              "name",
+              "header"
+            ],
+            "title": "Basis",
+            "description": "What the detection rests on: the DICOM Modality tag, the ImageType, the series/protocol/sequence name, or only acquisition parameters (least certain)."
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "Why, in words, e.g. 'Series description contains \u201cMPRAGE\u201d'."
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "For unsupported types: why it isn't converted."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type_id",
+          "label",
+          "supported",
+          "basis",
+          "reason"
+        ],
+        "title": "SeriesDetection",
+        "description": "What kind of series this looks like (``app/dicom_series_types.py``)."
+      },
       "SeriesInfo": {
         "properties": {
           "series_uid": {
@@ -10976,6 +11182,49 @@
             "type": "integer",
             "title": "Num Files",
             "description": "Number of DICOM files belonging to this series."
+          },
+          "detection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeriesDetection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The detected series type; null when no rule recognised it."
+          },
+          "suggested_modality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Modality",
+            "description": "NiChart modality to preselect. Only for supported detections, and only one series per PatientID and modality (the others get suggestion_note)."
+          },
+          "suggestion_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion Note",
+            "description": "Why a series detected as a supported type isn't suggested (another one was)."
+          },
+          "headers": {
+            "items": {
+              "$ref": "#/components/schemas/DicomHeader"
+            },
+            "type": "array",
+            "title": "Headers",
+            "description": "Key DICOM headers of the series' first readable file, in display order."
           }
         },
         "type": "object",
@@ -11077,10 +11326,11 @@
             "type": "string",
             "enum": [
               "pipeline_path",
-              "tool_declared"
+              "tool_declared",
+              "pipeline_requires"
             ],
             "title": "Source",
-            "description": "Where the requirement comes from. 'pipeline_path': a step at or after the start step reads this exact path, so it must exist whatever any tool declares. 'tool_declared': the producing tool's output contents or a consuming tool's input contents."
+            "description": "Where the requirement comes from. 'pipeline_path': a step at or after the start step reads this exact path, so it must exist whatever any tool declares. 'tool_declared': the producing tool's output contents or a consuming tool's input contents. 'pipeline_requires': the pipeline's own requirements (participants.csv columns from its ``csv_has_columns``, the same ones the readiness check uses)."
           },
           "status": {
             "type": "string",
@@ -11297,6 +11547,18 @@
             "type": "string",
             "title": "Tool Id",
             "description": "Tool that this step invokes."
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label",
+            "description": "Display name for a step that isn't from a pipeline definition, e.g. a DICOM conversion's 'T1-weighted \u00b7 SUBJ01 (t1_mprage_sag)'. Null for pipeline steps."
           },
           "status": {
             "type": "string",

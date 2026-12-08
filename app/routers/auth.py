@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
-from app.auth.dependencies import CurrentUser, get_verifier, require_auth
+from app.auth.dependencies import CurrentUser, get_verifier, public, require_auth
 from app.auth.cognito import CognitoVerifier
 from app.auth.pkce import generate_pkce_pair, generate_state
 from app.config import Settings, get_settings
@@ -323,6 +323,60 @@ async def me(user: CurrentUser = Depends(require_auth)) -> UserInfo:
         username=user.username,
         groups=user.groups,
     )
+
+
+class ResendConfirmationRequest(BaseModel):
+    email: str
+
+
+class ResendConfirmationResult(BaseModel):
+    message: str
+
+
+RESEND_CONFIRMATION_MESSAGE = (
+    "If there's an account for that address that hasn't been confirmed yet, "
+    "we've sent it a new confirmation email."
+)
+
+
+@router.post(
+    "/resend-confirmation",
+    summary="Resend the sign-up confirmation email",
+    description=(
+        "Public (no sign-in). For an account that signed up but never confirmed its email: "
+        "looks the address up in the user pool and, only if that account is still "
+        "unconfirmed, has Cognito send a new confirmation email. The answer is the same "
+        "whether or not the address has an account, or is already confirmed. An address "
+        "gets at most one email every two minutes; 429 when the server-wide limit is reached. "
+        "Cloud mode only (404 in local mode, where there are no accounts)."
+    ),
+    response_model=ResendConfirmationResult,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(public)],
+    responses={
+        404: {"model": ErrorDetail, "description": "Local mode: no accounts on this server."},
+        422: {"model": ErrorDetail, "description": "Not a valid email address."},
+        429: {"model": ErrorDetail, "description": "Too many requests; try again later."},
+        503: {"model": ErrorDetail, "description": "The server can't reach the user pool."},
+    },
+)
+def resend_confirmation(
+    body: ResendConfirmationRequest,
+    settings: Settings = Depends(get_settings),
+) -> ResendConfirmationResult:
+    from app.services import account_confirmation as svc
+
+    if settings.execution_mode == "local":
+        raise HTTPException(404, "This server has no user accounts.")
+    try:
+        svc.resend_confirmation(body.email, settings)
+    except svc.InvalidEmail as exc:
+        raise HTTPException(422, str(exc))
+    except svc.TooManyRequests:
+        raise HTTPException(429, "Too many requests right now. Try again in a few minutes.")
+    except svc.ConfirmationUnavailable:
+        raise HTTPException(503, "Couldn't send the email right now. Try again later, or contact us.")
+    return ResendConfirmationResult(message=RESEND_CONFIRMATION_MESSAGE)
 
 
 @router.get(

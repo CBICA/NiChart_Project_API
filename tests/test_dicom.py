@@ -203,6 +203,9 @@ def test_convert_with_explicit_mrid(job_client):
     # Job should complete with MockBackend
     detail = job_client.get(f"/jobs/pipelines/{run_id}").json()
     assert detail["status"] == "succeeded"
+    # Each step is named for the user: modality and MRID.
+    assert [st["label"] for st in detail["steps"]] == ["FLAIR · custom_mrid"]
+    assert [st["step_id"] for st in detail["steps"]] == ["convert_01_fl"]
 
 
 @pytest.mark.parametrize("mrid", ["../../escaped", "site1/sub01", " sub001", "-f", "sub\\001"])

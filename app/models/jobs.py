@@ -190,6 +190,13 @@ class StepStatus(BaseModel):
 
     step_id: str = Field(description="Step identifier within the pipeline definition.")
     tool_id: str = Field(description="Tool that this step invokes.")
+    label: str | None = Field(
+        default=None,
+        description=(
+            "Display name for a step that isn't from a pipeline definition, e.g. a DICOM "
+            "conversion's 'T1-weighted · SUBJ01 (t1_mprage_sag)'. Null for pipeline steps."
+        ),
+    )
     status: Literal["pending", "running", "succeeded", "failed", "skipped", "partially_failed"] = Field(
         description=(
             "Current execution state. 'partially_failed' means at least one chunk succeeded "

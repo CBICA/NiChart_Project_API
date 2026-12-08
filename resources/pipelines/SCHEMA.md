@@ -22,6 +22,9 @@ docs_id: <docs_id>        # Optional. Key into resources/docs/<docs_id>/ for lon
 root_pipeline: <id>       # Optional. Groups variants of one conceptual pipeline under a
                           # shared key, so a client can present them as one entry with a
                           # harmonized/standard toggle rather than as separate cards.
+fast: true                # Optional (default false). Marks a faster, experimental version
+                          # of a pipeline whose standard version shares its root_pipeline;
+                          # the UI offers it as a Standard / Fast (Experimental) toggle.
 
 # ── Input notes ───────────────────────────────────────────────────────────────
 # Optional. Short user-facing warnings about input requirements that the

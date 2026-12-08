@@ -401,6 +401,7 @@ def get_pipeline(
         root_pipeline=data.get("root_pipeline"),
         harmonized=bool(data.get("harmonized", False)),
         modalities=data.get("modalities") or [],
+        fast=bool(data.get("fast", False)),
         input_notes=_parse_input_notes(data.get("input_notes")),
     )
 
@@ -886,6 +887,7 @@ def list_pipelines(pipelines_path: Path) -> list[PipelineSummary]:
                 root_pipeline=data.get("root_pipeline"),
                 harmonized=bool(data.get("harmonized", False)),
                 modalities=data.get("modalities") or [],
+                fast=bool(data.get("fast", False)),
                 input_notes=_parse_input_notes(data.get("input_notes")),
             ))
         except Exception:

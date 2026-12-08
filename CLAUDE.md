@@ -179,6 +179,15 @@ The Batch queue is `cbica-nichart-jobqueue-standard`. The Lambda response body c
   an explicit `public` FastAPI dependency override — never silence auth by omission.
 - The authenticated user context (`sub`, email, groups, raw token) must be available as
   a typed `CurrentUser` dependency from any route handler.
+- **Resending the sign-up confirmation** (`POST /auth/resend-confirmation`, public,
+  `app/services/account_confirmation.py`): managed login only offers "Send a new code" right
+  after sign-up, so the app has a page for it. The server looks the email up (`ListUsers` —
+  the ECS task role needs `cognito-idp:ListUsers` on the pool) and calls
+  `ResendConfirmationCode` (with `SecretHash`) only for `UNCONFIRMED` accounts. The answer
+  is the same in every case (no account / confirmed / sent), so it can't be used to probe
+  addresses; per-process limits: one email per address per 2 min, 60 sends/h and 60
+  lookups/min server-wide (429). The pool's verification type is **link**, so the email
+  alone confirms the account (no code-entry step).
 
 **Cognito configuration:**
 
@@ -339,8 +348,19 @@ modalities, and must not run dcm2niix inline on the API server (too heavy). Desi
 
 2. **Inspect**: `GET /projects/{id}/files/dicom/{staging_id}/series`
    - Reads DICOM headers via `pydicom` (lightweight, no conversion).
-   - Returns a series list: `[{ series_uid, series_description, modality, study_date, patient_id, num_files }]`.
+   - Returns a series list: `[{ series_uid, series_description, modality, study_date, patient_id, num_files,
+     detection, suggested_modality, suggestion_note, headers }]`.
    - This runs server-side but is fast (header reads only).
+   - **Series type detection** (`app/dicom_series_types.py`, tests in
+     `tests/test_dicom_series_types.py`): a registry `SERIES_TYPES` recognises each series
+     from its DICOM Modality tag, then its description/protocol/sequence name and ImageType,
+     then acquisition parameters (TR/TE/TI, 2D/3D) — including types NiChart can't process
+     (DWI, fMRI, localizers, SWI …: `supported: false`, with a `note`). Supported types are
+     suggested, one series per PatientID and modality (`preference()`: not Siemens' `ND` copy,
+     original, normalised, more files); the others get `suggestion_note`. `headers` are the
+     `HEADER_FIELDS` of the first readable file, shown in the app so users can decide for
+     themselves. To change a rule, edit its patterns (order matters within a pass) and add the
+     real series description as a test case.
 
 3. **Convert**: `POST /projects/{id}/files/dicom/{staging_id}/convert`
    - Body: `{ series_mappings: [{ series_uid, nichart_modality: "t1" | "fl" | "t2" | "t1ce" | "adc" }] }`
@@ -476,6 +496,7 @@ DELETE /jobs/pipelines/{run_id}                      → cancel
 ### Public (no auth required)
 ```
 GET  /health
+POST /auth/resend-confirmation
 GET  /catalog/pipelines
 GET  /catalog/pipelines/{pipeline_id}
 GET  /catalog/tools/{tool_id}
@@ -545,6 +566,13 @@ docstring; the frontend contract is `docs/frontend-brief-viewer-v2.md`.
   values is implemented: see Viewer under the API surface.)
 - Pipeline run store persistence across restarts — in-memory MVP; file-backed future option.
 - Max upload size limits and multipart chunking for very large files.
+- **DICOM conversion on the cloud is one Batch job per series, run one after another**
+  (`run_direct_steps_task`, submitted by `POST …/dicom/{staging_id}/convert`). Each job pays
+  Batch queueing and a container start for a dcm2niix run of a second or two, so an upload
+  with many selected series takes minutes of mostly overhead. Not a problem at typical
+  sizes (a few series per upload); revisit if users convert large batches. Options: one job
+  that converts every selected series (a loop over input/output pairs in one container —
+  simplest, one start-up), or submitting the per-series jobs in parallel.
 
 ---
 

@@ -257,6 +257,14 @@ class PipelineSummary(BaseModel):
             "Empty for pipelines with no modality requirement (e.g. the test pipeline)."
         ),
     )
+    fast: bool = Field(
+        default=False,
+        description=(
+            "True for a faster, experimental implementation of a pipeline that also has a "
+            "standard version in the same root_pipeline group (e.g. Brain2Vec's ONNX path). "
+            "Clients offer it as a Standard / Fast (Experimental) toggle."
+        ),
+    )
 
 
 class ColumnSpec(BaseModel):
